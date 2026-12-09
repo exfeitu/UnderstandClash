@@ -1,0 +1,207 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDimScore(val) {
+      return (val is int || val is float) && val >= 0 && val <= 4;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserMasteryNode
+    function isValidMasteryNode(data, userId, nodeId) {
+      return data.keys().hasAll([
+          'ownerId', 'nodeId', 'status', 'masteryLevel',
+          'dimConcept', 'dimPrinciple', 'dimMechanism',
+          'dimConnections', 'dimApplication', 'dimExpression',
+          'readingCompleted', 'notesCompleted', 'labCompleted',
+          'studyNotes', 'activeStep', 'verificationCount',
+          'lastReviewedAt', 'lastFeedback', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nodeId', 'status', 'masteryLevel',
+          'dimConcept', 'dimPrinciple', 'dimMechanism',
+          'dimConnections', 'dimApplication', 'dimExpression',
+          'readingCompleted', 'notesCompleted', 'labCompleted',
+          'studyNotes', 'activeStep', 'verificationCount',
+          'lastReviewedAt', 'lastFeedback', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.nodeId is string
+        && data.nodeId == nodeId
+        && data.nodeId.size() <= 64
+        && data.status in ['not_started', 'learning', 'pending_verification', 'mastered', 'needs_review']
+        && data.masteryLevel in ['unassessed', 'initial', 'deep', 'proficient', 'complete']
+        && isValidDimScore(data.dimConcept)
+        && isValidDimScore(data.dimPrinciple)
+        && isValidDimScore(data.dimMechanism)
+        && isValidDimScore(data.dimConnections)
+        && isValidDimScore(data.dimApplication)
+        && isValidDimScore(data.dimExpression)
+        && data.readingCompleted is bool
+        && data.notesCompleted is bool
+        && data.labCompleted is bool
+        && data.studyNotes is string
+        && data.studyNotes.size() <= 8000
+        && data.activeStep is int
+        && data.activeStep >= 1
+        && data.activeStep <= 10
+        && data.verificationCount is int
+        && data.verificationCount >= 0
+        && data.verificationCount <= 1000
+        && data.lastReviewedAt is string
+        && data.lastReviewedAt.size() <= 64
+        && data.lastFeedback is string
+        && data.lastFeedback.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        // Mastery Integrity: cannot mark mastered without verified assessment scores >= 2 across all 6 dimensions
+        && (
+          data.status != 'mastered' || (
+            data.verificationCount >= 1
+            && data.dimConcept >= 2
+            && data.dimPrinciple >= 2
+            && data.dimMechanism >= 2
+            && data.dimConnections >= 2
+            && data.dimApplication >= 2
+            && data.dimExpression >= 2
+          )
+        );
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /mastery/{nodeId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(nodeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        // Master Gate: verify parent profile exists and belongs to caller
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(nodeId)
+          && isValidMasteryNode(incoming(), userId, nodeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(nodeId)
+          && isValidMasteryNode(incoming(), userId, nodeId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().nodeId == existing().nodeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid
+          && (
+            // Action 1: Study Activity & Notes Update (never alters verification scores or mastered state)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'readingCompleted', 'notesCompleted', 'labCompleted',
+                'studyNotes', 'activeStep', 'status', 'updatedAt'
+              ])
+              && (incoming().status != 'mastered' || existing().status == 'mastered')
+            ) ||
+            // Action 2: Verified Mastery Assessment Update
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'masteryLevel',
+                'dimConcept', 'dimPrinciple', 'dimMechanism',
+                'dimConnections', 'dimApplication', 'dimExpression',
+                'verificationCount', 'lastReviewedAt', 'lastFeedback',
+                'activeStep', 'updatedAt'
+              ])
+              && incoming().verificationCount >= existing().verificationCount
+            ) ||
+            // Action 3: Flag For Review
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'lastReviewedAt', 'updatedAt'
+              ])
+              && incoming().status == 'needs_review'
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(nodeId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

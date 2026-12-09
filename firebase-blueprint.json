@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Learner root profile anchor owning private mastery records (no PII stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserMasteryNode": {
+      "title": "UserMasteryNode",
+      "description": "Mastery state, 6-dimension evaluation scores, and distinct activity flags for a single curriculum node.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nodeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "not_started",
+            "learning",
+            "pending_verification",
+            "mastered",
+            "needs_review"
+          ]
+        },
+        "masteryLevel": {
+          "type": "string",
+          "enum": ["unassessed", "initial", "deep", "proficient", "complete"]
+        },
+        "dimConcept": { "type": "number" },
+        "dimPrinciple": { "type": "number" },
+        "dimMechanism": { "type": "number" },
+        "dimConnections": { "type": "number" },
+        "dimApplication": { "type": "number" },
+        "dimExpression": { "type": "number" },
+        "readingCompleted": { "type": "boolean" },
+        "notesCompleted": { "type": "boolean" },
+        "labCompleted": { "type": "boolean" },
+        "studyNotes": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "activeStep": { "type": "integer" },
+        "verificationCount": { "type": "integer" },
+        "lastReviewedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastFeedback": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nodeId",
+        "status",
+        "masteryLevel",
+        "dimConcept",
+        "dimPrinciple",
+        "dimMechanism",
+        "dimConnections",
+        "dimApplication",
+        "dimExpression",
+        "readingCompleted",
+        "notesCompleted",
+        "labCompleted",
+        "studyNotes",
+        "activeStep",
+        "verificationCount",
+        "lastReviewedAt",
+        "lastFeedback",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private learner profile document owned strictly by userId."
+    },
+    "/users/{userId}/mastery/{nodeId}": {
+      "schema": { "$ref": "#/entities/UserMasteryNode" },
+      "description": "Per-node mastery evaluation, activity flags, and study notes owned strictly by userId."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "双网卡路由与 Clash 核心原理交互式实验室",
+  "description": "纯前端交互式网络原理可视化教学实验室：探索物理双网卡路由表、纯净内网防泄漏、Clash TUN 虚拟网卡、Fake-IP 内存映射与 GEOIP 规则防环路全链路。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
