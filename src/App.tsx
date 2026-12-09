@@ -11,6 +11,8 @@ import { GuidedLabBar } from './components/GuidedLabBar';
 import { KnowledgeDrawer } from './components/KnowledgeDrawer';
 import { MasteryDashboard } from './components/MasteryDashboard';
 import { NodeStudyWorkspace } from './components/NodeStudyWorkspace';
+import { PacketLabInspector, type PacketWorkbenchTab } from './components/PacketLabInspector';
+import { PacketLifecycle3D } from './components/PacketLifecycle3D';
 import { StepController } from './components/StepController';
 import { TopBar, type AppView } from './components/TopBar';
 import {
@@ -52,6 +54,7 @@ import {
   simulateClashPacket,
 } from './simulation/clashEngine';
 import { buildDualNicRouteTable, simulateDualNicPacket } from './simulation/dualNicEngine';
+import { buildClashHopPacket, buildDualNicHopPacket } from './simulation/packetEngine';
 import type {
   ClashConfig,
   ClashConnectionRecord,
@@ -179,8 +182,8 @@ function computeLiveStatusNote(
 }
 
 export default function App() {
-  // Primary platform view (Mastery-driven Dashboard by default)
-  const [activeView, setActiveView] = useState<AppView>('dashboard');
+  // Primary platform view (3D Packet Lifecycle Studio by default, all 5 views 1-click accessible)
+  const [activeView, setActiveView] = useState<AppView>('packet-3d');
   const [selectedNodeId, setSelectedNodeId] = useState<string>('tcp-ip');
 
   // Mastery progress state (localStorage immediately + Firestore cloud sync when signed in)
@@ -216,6 +219,8 @@ export default function App() {
   const [clashInspectorTab, setClashInspectorTab] = useState<ClashInspectorTab>('connections');
   const [connections, setConnections] = useState<ClashConnectionRecord[]>([]);
   const [fakeIpRecords, setFakeIpRecords] = useState<FakeIpRecord[]>([]);
+  const [packetWorkbenchTab, setPacketWorkbenchTab] = useState<PacketWorkbenchTab>('inspect');
+  const packetWorkbenchRef = useRef<HTMLDivElement | null>(null);
   const seqRef = useRef(1);
   const loggedSimIdRef = useRef<string | null>(null);
   const appliedFakeStepRef = useRef<string>('');
@@ -414,10 +419,26 @@ export default function App() {
     setDrawerArticle(article);
   }, []);
 
-  const handleModeChange = useCallback((nextMode: LabMode) => {
-    setMode(nextMode);
-    setIsPlaying(false);
-    setActiveLabId(null);
+  const handleModeChange = useCallback(
+    (nextMode: LabMode) => {
+      setMode(nextMode);
+      setIsPlaying(false);
+      setActiveLabId(null);
+      if (nextMode === 'clash' && !clashSim) {
+        seqRef.current += 1;
+        const initialClash = simulateClashPacket('chrome_google', clashConfig, seqRef.current);
+        setClashSim(initialClash);
+        setClashStep(initialClash.hops.length - 1);
+      }
+    },
+    [clashSim, clashConfig]
+  );
+
+  const handleOpenPacketWorkbench = useCallback((tab: PacketWorkbenchTab) => {
+    setPacketWorkbenchTab(tab);
+    window.setTimeout(() => {
+      packetWorkbenchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
   }, []);
 
   const handleDualConfigChange = useCallback((nextConfig: DualNicConfig) => {
@@ -611,6 +632,30 @@ export default function App() {
     ? computeLiveStatusNote(drawerArticle.id, dualConfig, clashConfig)
     : undefined;
 
+  const currentPacketFrame = useMemo(() => {
+    if (mode === 'dual-nic' && dualSim) {
+      const hop = dualSim.hops[dualStep];
+      return hop ? buildDualNicHopPacket(dualSim.scenarioId, hop, dualConfig) : null;
+    }
+    if (mode === 'clash' && clashSim) {
+      const hop = clashSim.hops[clashStep];
+      return hop ? buildClashHopPacket(clashSim.scenarioId, hop, clashConfig) : null;
+    }
+    return null;
+  }, [mode, dualSim, dualStep, dualConfig, clashSim, clashStep, clashConfig]);
+
+  const prevPacketFrame = useMemo(() => {
+    if (mode === 'dual-nic' && dualSim && dualStep > 0) {
+      const prevHop = dualSim.hops[dualStep - 1];
+      return prevHop ? buildDualNicHopPacket(dualSim.scenarioId, prevHop, dualConfig) : null;
+    }
+    if (mode === 'clash' && clashSim && clashStep > 0) {
+      const prevHop = clashSim.hops[clashStep - 1];
+      return prevHop ? buildClashHopPacket(clashSim.scenarioId, prevHop, clashConfig) : null;
+    }
+    return null;
+  }, [mode, dualSim, dualStep, dualConfig, clashSim, clashStep, clashConfig]);
+
   return (
     <div className="min-h-screen bg-[#080C14] text-slate-100">
       <TopBar
@@ -637,6 +682,14 @@ export default function App() {
               知道了
             </button>
           </div>
+        )}
+
+        {activeView === 'packet-3d' && (
+          <PacketLifecycle3D
+            dualConfig={dualConfig}
+            clashConfig={clashConfig}
+            onOpen2DLabs={() => setActiveView('labs')}
+          />
         )}
 
         {activeView === 'dashboard' && (
@@ -790,8 +843,29 @@ export default function App() {
                       ? (tab) => handleInspectTopic(activeNodeTopicId, tab)
                       : undefined
                   }
+                  onOpenPacketWorkbench={handleOpenPacketWorkbench}
                 />
               </div>
+            </div>
+
+            {/* Wire-Level Interactive Packet Dissector & Mutation Sandbox */}
+            <div ref={packetWorkbenchRef} className="scroll-mt-20">
+              <PacketLabInspector
+                mode={mode}
+                currentFrame={currentPacketFrame}
+                prevFrame={prevPacketFrame}
+                dualConfig={dualConfig}
+                clashConfig={clashConfig}
+                activeTab={packetWorkbenchTab}
+                onTabChange={setPacketWorkbenchTab}
+                onLaunchDefaultPacket={() => {
+                  if (mode === 'dual-nic') {
+                    handleLaunchDualPacket('baidu');
+                  } else {
+                    handleLaunchClashPacket('chrome_google');
+                  }
+                }}
+              />
             </div>
 
             {mode === 'dual-nic' ? (

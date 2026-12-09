@@ -1,5 +1,6 @@
 import {
   BookOpenCheck,
+  Box,
   Cloud,
   Compass,
   FlaskConical,
@@ -9,7 +10,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
-export type AppView = 'dashboard' | 'graph' | 'study' | 'labs';
+export type AppView = 'packet-3d' | 'dashboard' | 'graph' | 'study' | 'labs';
 
 interface TopBarProps {
   activeView: AppView;
@@ -29,10 +30,11 @@ const NAV_ITEMS: Array<{
   shortLabel: string;
   icon: typeof Compass;
 }> = [
+  { id: 'packet-3d', label: '3D 数据包透视', shortLabel: '3D透视', icon: Box },
+  { id: 'labs', label: '2D 拓扑与抓包台', shortLabel: '抓包台', icon: FlaskConical },
   { id: 'dashboard', label: '掌握度总览', shortLabel: '总览', icon: Compass },
   { id: 'graph', label: '知识依赖图谱', shortLabel: '图谱', icon: GitBranch },
   { id: 'study', label: '10 步深度学习', shortLabel: '学习', icon: BookOpenCheck },
-  { id: 'labs', label: '交互式原理实验室', shortLabel: '实验室', icon: FlaskConical },
 ];
 
 export function TopBar({
@@ -47,7 +49,7 @@ export function TopBar({
   onResetLab,
 }: TopBarProps) {
   return (
-    <header className="z-30 border-b border-slate-800/90 bg-[#080C14]/95 backdrop-blur-md md:sticky md:top-0">
+    <header className="z-30 border-b border-slate-800/90 bg-[#080C14] md:sticky md:top-0">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 sm:px-6 lg:flex-nowrap lg:gap-6">
         {/* Zone 1: Brand Title */}
         <div className="flex min-w-0 shrink-0 items-center gap-2.5">
@@ -100,11 +102,11 @@ export function TopBar({
           )}
         </div>
 
-        {/* Zone 2: 4 Primary Platform Views */}
+        {/* Zone 2: 5 Primary Platform Views */}
         <nav
           aria-label="主导航切换"
           role="tablist"
-          className="grid w-full grid-cols-4 gap-1 rounded-lg border border-slate-800 bg-[#0F1624] p-1 lg:order-2 lg:flex lg:w-auto lg:items-center"
+          className="grid w-full grid-cols-5 gap-1 rounded-lg border border-slate-800 bg-[#0F1624] p-1 lg:order-2 lg:flex lg:w-auto lg:items-center"
         >
           {NAV_ITEMS.map(({ id, label, shortLabel, icon: Icon }) => {
             const active = activeView === id;
@@ -115,11 +117,13 @@ export function TopBar({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onViewChange(id)}
-                className={`inline-flex shrink-0 items-center justify-center gap-1.5 truncate whitespace-nowrap rounded-md px-2 py-1.5 text-center text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:px-3 ${
+                className={`inline-flex shrink-0 items-center justify-center gap-1.5 truncate whitespace-nowrap rounded-md px-1.5 py-1.5 text-center text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:px-2.5 ${
                   active
-                    ? id === 'labs'
-                      ? 'bg-violet-500/20 text-violet-200 ring-1 ring-inset ring-violet-400/40'
-                      : 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
+                    ? id === 'packet-3d'
+                      ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-inset ring-emerald-400/40'
+                      : id === 'labs'
+                        ? 'bg-violet-500/20 text-violet-200 ring-1 ring-inset ring-violet-400/40'
+                        : 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
                     : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
                 }`}
               >

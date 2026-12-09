@@ -1,4 +1,5 @@
 import {
+  Binary,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -8,6 +9,7 @@ import {
   Play,
   RotateCcw,
   SkipForward,
+  Sliders,
 } from 'lucide-react';
 import type { TrafficTone } from '../simulation/types';
 import { TONE_STYLES } from './toneStyles';
@@ -38,6 +40,7 @@ interface StepControllerProps {
   currentNodeTitle?: string;
   hasSourceCode?: boolean;
   onInspectCurrentNode?: (tab: 'beginner' | 'code') => void;
+  onOpenPacketWorkbench?: (tab: 'inspect' | 'sandbox') => void;
 }
 
 export function StepController({
@@ -56,6 +59,7 @@ export function StepController({
   currentNodeTitle,
   hasSourceCode,
   onInspectCurrentNode,
+  onOpenPacketWorkbench,
 }: StepControllerProps) {
   const hasSimulation = totalSteps > 0;
   const toneStyle = activeHop ? TONE_STYLES[activeHop.tone] : TONE_STYLES.wan;
@@ -213,25 +217,49 @@ export function StepController({
                   </span>
                 </div>
 
-                {onInspectCurrentNode && (
+                {(onInspectCurrentNode || onOpenPacketWorkbench) && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onInspectCurrentNode('beginner')}
-                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-500/35 bg-sky-500/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:border-sky-400/60 hover:bg-sky-500/20"
-                    >
-                      <BookOpen className="h-3 w-3" aria-hidden="true" />
-                      看「{currentNodeTitle ?? '当前节点'}」白话原理
-                    </button>
-                    {hasSourceCode && (
-                      <button
-                        type="button"
-                        onClick={() => onInspectCurrentNode('code')}
-                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-violet-500/40 bg-violet-500/15 px-2 py-1 text-[11px] font-medium text-violet-200 transition-colors hover:border-violet-400/60 hover:bg-violet-500/25"
-                      >
-                        <Code2 className="h-3 w-3" aria-hidden="true" />
-                        看代码原理
-                      </button>
+                    {onOpenPacketWorkbench && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPacketWorkbench('inspect')}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/40 bg-emerald-500/12 px-2 py-1 text-[11px] font-medium text-emerald-200 transition-colors hover:border-emerald-400/60 hover:bg-emerald-500/20"
+                        >
+                          <Binary className="h-3 w-3" aria-hidden="true" />
+                          字节解剖
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPacketWorkbench('sandbox')}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/12 px-2 py-1 text-[11px] font-medium text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-500/20"
+                        >
+                          <Sliders className="h-3 w-3" aria-hidden="true" />
+                          篡改发包
+                        </button>
+                      </>
+                    )}
+                    {onInspectCurrentNode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onInspectCurrentNode('beginner')}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-500/35 bg-sky-500/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:border-sky-400/60 hover:bg-sky-500/20"
+                        >
+                          <BookOpen className="h-3 w-3" aria-hidden="true" />
+                          看「{currentNodeTitle ?? '当前节点'}」白话原理
+                        </button>
+                        {hasSourceCode && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectCurrentNode('code')}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-violet-500/40 bg-violet-500/15 px-2 py-1 text-[11px] font-medium text-violet-200 transition-colors hover:border-violet-400/60 hover:bg-violet-500/25"
+                          >
+                            <Code2 className="h-3 w-3" aria-hidden="true" />
+                            看代码原理
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
