@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  BUILDING_GLOBE_SCALE,
   getRoomWallPortalPos,
   getSpaceSurfaceFrame,
   GLOBE_SPACES,
@@ -83,11 +84,16 @@ export function buildGlobeBuildingRig(
     metalness: 0.22,
   });
 
+  // Scaled architectural miniature container so plinth & facade fit cleanly ON LAND without spilling into ocean
+  const modelGroup = new THREE.Group();
+  modelGroup.scale.setScalar(BUILDING_GLOBE_SCALE);
+  group.add(modelGroup);
+
   // 1. Grounded Circular/Octagonal Site Plinth + Luminous Selection Ring flush on globe
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.58, 1.72, 0.2, 24), plinthMat);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.56, 0.2, 24), plinthMat);
   plinth.position.y = 0.1;
   plinth.receiveShadow = true;
-  group.add(plinth);
+  modelGroup.add(plinth);
 
   const ringMat = new THREE.MeshStandardMaterial({
     color: spec.accentNum,
@@ -98,10 +104,10 @@ export function buildGlobeBuildingRig(
     transparent: true,
     opacity: 0.72,
   });
-  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(1.76, 0.055, 10, 36), ringMat);
+  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.065, 10, 36), ringMat);
   baseRing.rotation.x = Math.PI / 2;
   baseRing.position.y = 0.06;
-  group.add(baseRing);
+  modelGroup.add(baseRing);
 
   let buildingTopY = 1.9;
 
@@ -110,23 +116,23 @@ export function buildGlobeBuildingRig(
     const mainBody = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.18, 1.42), wallMat);
     mainBody.position.set(-0.1, 0.79, 0);
     mainBody.castShadow = !isSoftwareGl;
-    group.add(mainBody);
+    modelGroup.add(mainBody);
 
     const sideWing = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.86, 1.12), warmWallMat);
     sideWing.position.set(0.84, 0.63, 0.1);
-    group.add(sideWing);
+    modelGroup.add(sideWing);
 
     // Architectural pitched roof prism via 4-sided cylinder rotated 45 deg
     const roofPeak = new THREE.Mesh(new THREE.ConeGeometry(1.32, 0.58, 4), roofMat);
     roofPeak.rotation.y = Math.PI / 4;
     roofPeak.scale.set(1.08, 1.0, 0.88);
     roofPeak.position.set(-0.1, 1.66, 0);
-    group.add(roofPeak);
+    modelGroup.add(roofPeak);
 
     // Side wing flat terrace parapet + accent bar
     const wingRoof = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.08, 1.2), roofMat);
     wingRoof.position.set(0.84, 1.1, 0.1);
-    group.add(wingRoof);
+    modelGroup.add(wingRoof);
 
     // Glowing front study & living-room windows (multi-pane)
     for (const [wx, wy] of [
@@ -136,22 +142,22 @@ export function buildGlobeBuildingRig(
     ]) {
       const win = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.05), glassMat);
       win.position.set(wx, wy, 0.72);
-      group.add(win);
+      modelGroup.add(win);
     }
 
     // Recessed front doorway with trim frame
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.06), metalTrimMat);
     door.position.set(0.24, 0.44, 0.72);
-    group.add(door);
+    modelGroup.add(door);
 
     // Balcony railing + tiny rooftop FTTH fiber/Wi-Fi beacon
     const balcony = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.24), metalTrimMat);
     balcony.position.set(-0.12, 0.76, 0.8);
-    group.add(balcony);
+    modelGroup.add(balcony);
 
     const accentTrim = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.06, 1.48), accentMat);
     accentTrim.position.set(-0.1, 1.38, 0);
-    group.add(accentTrim);
+    modelGroup.add(accentTrim);
 
     buildingTopY = 2.08;
   } else if (spec.kind === 'corridor') {
@@ -159,34 +165,34 @@ export function buildGlobeBuildingRig(
     const hallBase = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.02, 1.24), wallMat);
     hallBase.position.set(0, 0.71, 0);
     hallBase.castShadow = !isSoftwareGl;
-    group.add(hallBase);
+    modelGroup.add(hallBase);
 
     const upperFloor = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.58, 1.04), warmWallMat);
     upperFloor.position.set(-0.14, 1.5, 0);
-    group.add(upperFloor);
+    modelGroup.add(upperFloor);
 
     // Continuous hallway glass window band
     const glassBand = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.24, 1.28), glassMat);
     glassBand.position.set(0, 0.82, 0);
-    group.add(glassBand);
+    modelGroup.add(glassBand);
 
     // Corridor entrance vestibule & accent stripe
     const entrance = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.34), metalTrimMat);
     entrance.position.set(0.35, 0.46, 0.72);
-    group.add(entrance);
+    modelGroup.add(entrance);
 
     const accentRoof = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.07, 1.12), accentMat);
     accentRoof.position.set(-0.14, 1.82, 0);
-    group.add(accentRoof);
+    modelGroup.add(accentRoof);
 
     // Telecom microwave relay tower mast on roof
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.86, 10), metalTrimMat);
     mast.position.set(0.62, 1.62, -0.15);
-    group.add(mast);
+    modelGroup.add(mast);
     const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.06, 0.14, 14), roofMat);
     dish.rotation.z = Math.PI / 2.6;
     dish.position.set(0.72, 1.88, -0.15);
-    group.add(dish);
+    modelGroup.add(dish);
 
     buildingTopY = 2.24;
   } else if (spec.kind === 'landing') {
@@ -194,69 +200,69 @@ export function buildGlobeBuildingRig(
     const hall = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.96, 1.32), wallMat);
     hall.position.set(-0.08, 0.68, 0);
     hall.castShadow = !isSoftwareGl;
-    group.add(hall);
+    modelGroup.add(hall);
 
     // Vaulted roof ribs
     for (const rx of [-0.66, -0.22, 0.22, 0.66]) {
       const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 1.38), roofMat);
       rib.position.set(rx - 0.08, 1.24, 0);
-      group.add(rib);
+      modelGroup.add(rib);
     }
     const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.1, 1.38), accentMat);
     roofDeck.position.set(-0.08, 1.18, 0);
-    group.add(roofDeck);
+    modelGroup.add(roofDeck);
 
     // Coastal control window strip
     const ctrlWin = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.28, 0.06), glassMat);
     ctrlWin.position.set(-0.18, 0.72, 0.68);
-    group.add(ctrlWin);
+    modelGroup.add(ctrlWin);
 
     // Submarine fiber beach-manhole conduit heading East into Pacific
     const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.72, 12), metalTrimMat);
     conduit.rotation.z = Math.PI / 2;
     conduit.position.set(1.06, 0.36, 0);
-    group.add(conduit);
+    modelGroup.add(conduit);
 
     // Optical landing beacon spire
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.85, 10), metalTrimMat);
     spire.position.set(-0.68, 1.62, -0.32);
-    group.add(spire);
+    modelGroup.add(spire);
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), accentMat);
     beacon.position.set(-0.68, 2.08, -0.32);
-    group.add(beacon);
+    modelGroup.add(beacon);
 
     buildingTopY = 2.3;
   } else if (spec.kind === 'ixp') {
     // LOS ANGELES ONE WILSHIRE IXP CORRIDOR TOWER: Stepped carrier hotel + glowing facade mullions + rooftop penthouse
     const podium = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.68, 1.48), warmWallMat);
     podium.position.set(0, 0.54, 0);
-    group.add(podium);
+    modelGroup.add(podium);
 
     const midTower = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.15, 1.14), wallMat);
     midTower.position.set(0, 1.45, 0);
     midTower.castShadow = !isSoftwareGl;
-    group.add(midTower);
+    modelGroup.add(midTower);
 
     // Illuminated horizontal floor glass bands
     for (const fy of [1.12, 1.44, 1.76]) {
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.14, 1.18), glassMat);
       band.position.set(0, fy, 0);
-      group.add(band);
+      modelGroup.add(band);
     }
 
     // Rooftop Meet-Me-Room crown & twin fiber masts
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.32, 0.82), roofMat);
     crown.position.set(0, 2.18, 0);
-    group.add(crown);
+    modelGroup.add(crown);
 
     const crownLed = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.07, 1.2), accentMat);
     crownLed.position.set(0, 2.03, 0);
-    group.add(crownLed);
+    modelGroup.add(crownLed);
 
     for (const mx of [-0.26, 0.26]) {
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.55, 8), metalTrimMat);
       mast.position.set(mx, 2.58, 0);
-      group.add(mast);
+      modelGroup.add(mast);
     }
 
     buildingTopY = 2.86;
@@ -265,26 +271,26 @@ export function buildGlobeBuildingRig(
     const hall = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.12, 1.44), wallMat);
     hall.position.set(0, 0.76, 0);
     hall.castShadow = !isSoftwareGl;
-    group.add(hall);
+    modelGroup.add(hall);
 
     const accentBand = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.12, 1.48), accentMat);
     accentBand.position.set(0, 1.24, 0);
-    group.add(accentBand);
+    modelGroup.add(accentBand);
 
     // 3 Rooftop HVAC Cooling Units (signature data center silhouette)
     for (const cx of [-0.62, 0, 0.62]) {
       const chiller = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.34, 0.64), roofMat);
       chiller.position.set(cx, 1.49, -0.14);
-      group.add(chiller);
+      modelGroup.add(chiller);
       const fanRing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12), metalTrimMat);
       fanRing.position.set(cx, 1.68, -0.14);
-      group.add(fanRing);
+      modelGroup.add(fanRing);
     }
 
     // Security foyer canopy & front glass slit
     const lobby = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 0.34), glassMat);
     lobby.position.set(0, 0.49, 0.8);
-    group.add(lobby);
+    modelGroup.add(lobby);
 
     buildingTopY = 2.04;
   } else {
@@ -292,53 +298,64 @@ export function buildGlobeBuildingRig(
     const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.18, 1.34), wallMat);
     leftWing.position.set(-0.62, 0.79, 0);
     leftWing.castShadow = !isSoftwareGl;
-    group.add(leftWing);
+    modelGroup.add(leftWing);
 
     const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.36, 1.34), wallMat);
     rightWing.position.set(0.62, 0.88, 0);
     rightWing.castShadow = !isSoftwareGl;
-    group.add(rightWing);
+    modelGroup.add(rightWing);
 
     // Elevated glass skybridge connecting CDN wing to Origin cluster wing
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.36, 0.66), glassMat);
     bridge.position.set(0, 0.96, 0);
-    group.add(bridge);
+    modelGroup.add(bridge);
 
     // Glass curtain walls on both wings
     for (const wx of [-0.62, 0.62]) {
       const facade = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 1.38), glassMat);
       facade.position.set(wx, 0.84, 0);
-      group.add(facade);
+      modelGroup.add(facade);
     }
 
     // Cantilevered architectural roof canopy & emerald accent fins
     const canopyL = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.09, 1.48), roofMat);
     canopyL.position.set(-0.62, 1.42, 0);
-    group.add(canopyL);
+    modelGroup.add(canopyL);
     const canopyR = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.09, 1.48), accentMat);
     canopyR.position.set(0.62, 1.6, 0);
-    group.add(canopyR);
+    modelGroup.add(canopyR);
 
     buildingTopY = 2.1;
   }
 
-  // Crisp Floating Architectural Nameplate (compact so zero labels overlap on Earth Globe)
+  const scaledTopY = buildingTopY * BUILDING_GLOBE_SCALE;
+  const labelOffsets: Record<GlobeSpaceId, [number, number, number]> = {
+    'tokyo-apartment': [-0.95, 0.34, 0.9],
+    'tokyo-telecom-corridor': [0.15, 0.62, -0.55],
+    'chiba-cable-station': [1.3, 0.86, 0.2],
+    'us-proxy-datacenter': [0.15, 0.58, -0.45],
+    'us-cloud-campus': [-0.85, 0.54, -0.18],
+    'la-ixp-hall': [0.8, 0.46, 0.92],
+  };
+  const [lx, ly, lz] = labelOffsets[spec.id];
+
+  // Crisp Compact Floating Architectural Nameplate (fanned out cleanly so zero labels overlap on Japan / US West Coast)
   const labelSprite = createLabelSprite(
     spec.shortLabel,
     `${spec.spaceTypeLabel} · ${deviceCount}台设备 · 点击进入`,
     spec.accentHex,
-    3.25
+    2.65
   );
-  labelSprite.position.set(0, buildingTopY + 0.85, 0);
+  labelSprite.position.set(lx, scaledTopY + ly, lz);
   labelSprite.renderOrder = 14;
   group.add(labelSprite);
 
-  // Layer-1 Hit Proxy covering the entire building footprint for effortless clicking on globe
+  // Layer-1 Hit Proxy covering the compact miniature footprint generously for effortless clicking
   const hitProxy = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.85, 1.95, buildingTopY + 1.3, 14),
+    new THREE.CylinderGeometry(0.82, 0.88, scaledTopY + 0.75, 14),
     new THREE.MeshBasicMaterial({ visible: false })
   );
-  hitProxy.position.y = (buildingTopY + 1.3) / 2;
+  hitProxy.position.y = (scaledTopY + 0.75) / 2;
   hitProxy.userData = { spaceId: spec.id };
   hitProxy.layers.enable(1);
   group.add(hitProxy);

@@ -526,6 +526,10 @@ export interface TerminalCommandContext {
   tunEnabled: boolean;
   fakeIpEnabled: boolean;
   cdnCacheHit: boolean;
+  tailscaleEnabled?: boolean;
+  tailscaleDerpFallback?: boolean;
+  ngrokEnabled?: boolean;
+  clashBypassOverlays?: boolean;
   clashRules: PcClashRuleItem[];
   topology: CustomTopologyState;
   allDevices: Record<string, Device3DSpec>;
@@ -559,15 +563,55 @@ export function executePcTerminalCommand(
   if (cmd === 'help' || cmd === '?') {
     return {
       lines: [
-        '可用基础网络命令（均与当前 3D 接线、Clash TUN、CDN 状态实时联动）：',
+        '可用基础网络命令（均与当前 3D 接线、Clash TUN、Tailscale、ngrok 与 CDN 状态实时联动）：',
         '  ping <域名或IP>          测试连通性与往返时延（如 ping gemini.google.com）',
         '  traceroute <域名或IP>    逐跳探测所有 L3 路由器（等价 tracert）',
         '  nslookup <域名>          查询 DNS 解析 / 观察 Clash Fake-IP（等价 dig）',
         '  curl -I <域名>           发起真实 HTTPS 请求并查看 CDN 缓存与出口 IP',
-        '  ipconfig / ifconfig      查看当前电脑物理网卡与 Clash TUN 虚拟网卡 IP',
-        '  route print / ip route   查看内核路由表（含 TUN 0.0.0.0/1 劫持路由）',
+        '  ipconfig / ifconfig      查看物理双网卡、Clash TUN (utun99) 与 Tailscale (tailscale0)',
+        '  route print / ip route   查看内核 LPM 路由表（/24 > /10 > /1 > /0 与叠加冲突告警）',
+        '  tailscale status         查看 Tailscale 组网虚拟 IP、P2P 打洞 / DERP 中继状态',
+        '  ngrok status             查看 ngrok 反向 TLS 443 隧道映射 (localhost:3000)',
         '  arp -a                   查看局域网 ARP 硬件 MAC 缓存表',
         '  clear                    清空终端屏幕',
+      ],
+    };
+  }
+
+  if (cmd === 'tailscale') {
+    const tsOn = ctx.tailscaleEnabled !== false;
+    if (!tsOn) {
+      return { lines: ['Tailscale 服务未启动 (tailscale0 DOWN)。可在上方开启 Tailscale 开关。'] };
+    }
+    const hijacked = ctx.tunEnabled && ctx.clashBypassOverlays === false;
+    const modeStr = hijacked
+      ? 'relay "clash-hijacked" (⚠️ 外层 UDP 41641 被 Clash TUN 误劫持，P2P 失效 · ~218ms)'
+      : ctx.tailscaleDerpFallback
+        ? 'relay "sfo-derp" (对称 NAT 降级 DERP HTTPS/443 中继 · ~138ms · WireGuard e2e 加密)'
+        : 'direct 142.250.190.46:41641 (STUN UDP P2P 打洞直连 · ~102ms · 零中转)';
+    return {
+      lines: [
+        '100.64.88.10   tokyo-workstation   macOS/Win   active; tailscale0 UP (WireGuard UDP :41641)',
+        `100.64.88.20   us-gpu-box          linux       active; ${modeStr}`,
+        'MagicDNS: 100.100.100.100 (*.tail-net.ts.net)  ·  路由前缀: 100.64.0.0/10 (胜过 Clash /1)',
+      ],
+    };
+  }
+
+  if (cmd === 'ngrok') {
+    const ngOn = ctx.ngrokEnabled !== false;
+    if (!ngOn) {
+      return { lines: ['ngrok Agent 未运行。执行 ngrok http 3000 可穿透双层 NAT 暴露本机服务。'] };
+    }
+    const hijacked = ctx.tunEnabled && ctx.clashBypassOverlays === false;
+    return {
+      lines: [
+        'ngrok Session Status:  online (TLS 1.3 :443 持久化反向隧道 → US-West Edge 45.77.120.88)',
+        'Forwarding:            https://demo-app.ngrok-free.app -> http://127.0.0.1:3000',
+        'OS 路由表影响:         无虚拟网卡 (纯 L7 进程主动出站打通家庭 NAT + NTT CGNAT)',
+        hijacked
+          ? '⚠️ 叠加警告: 当前 Clash TUN 正在劫持 ngrok 控制连接！切换 Clash 节点将导致隧道闪断。'
+          : '叠加共存状态:          已配置 Clash 直连放行 ngrok.com，与双网卡/Clash/Tailscale 零冲突。',
       ],
     };
   }
@@ -575,33 +619,51 @@ export function executePcTerminalCommand(
   if (cmd === 'ipconfig' || cmd === 'ifconfig') {
     const lines = [
       `主机名: ${ctx.allDevices[ctx.sourceDeviceId]?.shortLabel ?? 'Tokyo-Workstation-PC'}`,
-      `en0 (Wi-Fi 6E 无线网卡):  inet ${ctx.sourceIp}  netmask 255.255.255.0  gateway 192.168.1.1  MAC a4:83:e7:11:22:33`,
-      `en1 (PCIe 千兆有线网卡):  inet 192.168.50.100  netmask 255.255.255.0  gateway (空/纯净内网)  MAC 00:e0:4c:50:10:00`,
+      `en0 (Wi-Fi 6E 无线网卡):   inet ${ctx.sourceIp}  netmask 255.255.255.0  gateway 192.168.1.1  MAC a4:83:e7:11:22:33`,
+      `en1 (PCIe 千兆有线网卡):   inet 192.168.50.100  netmask 255.255.255.0  gateway (空/纯净内网)  MAC 00:e0:4c:50:10:00`,
     ];
+    if (ctx.tailscaleEnabled !== false) {
+      lines.push(
+        `tailscale0 (Tailscale WG): inet 100.64.88.10/32  MTU 1280  [UP, POINTOPOINT · 路由 100.64.0.0/10]`
+      );
+    }
     if (ctx.tunEnabled) {
       lines.push(
-        `utun99 (Clash TUN 虚拟网卡):  inet 198.18.0.1/16  MTU 1500  [UP, RUNNING, POINTOPOINT · 无 L2 MAC]`
+        `utun99 (Clash TUN 虚拟网卡): inet 198.18.0.1/16  MTU 1500  [UP, RUNNING, POINTOPOINT · 无 L2 MAC]`
       );
     } else {
       lines.push(`(Clash TUN 未开启 — 当前仅使用应用层系统代理 127.0.0.1:7890)`);
+    }
+    if (ctx.ngrokEnabled !== false) {
+      lines.push(`ngrok (L7 守护进程 · 无网卡): https://demo-app.ngrok-free.app -> 127.0.0.1:3000`);
     }
     return { lines };
   }
 
   if (cmd === 'route' || (cmd === 'ip' && parts[1]?.toLowerCase() === 'route')) {
     const lines = [
-      'Kernel IPv4 Routing Table (最长前缀匹配 LPM 生效顺序):',
+      'Kernel IPv4 Routing Table (最长前缀匹配 LPM 生效顺序: /24 > /10 > /1 > /0):',
       'Destination        Gateway          Interface        Metric  说明',
-      '192.168.50.0/24    On-link          en1 (有线网卡)   10      纯净内网 NAS 直连',
-      '192.168.1.0/24     On-link          en0 (Wi-Fi 6E)   20      东京家庭局域网',
+      '192.168.50.0/24    On-link          en1 (有线网卡)   10      [1] 纯净内网 NAS 直连 (/24 最优先)',
+      '192.168.1.0/24     On-link          en0 (Wi-Fi 6E)   20      [2] 东京家庭局域网 (/24)',
     ];
-    if (ctx.tunEnabled) {
+    if (ctx.tailscaleEnabled !== false) {
       lines.push(
-        '0.0.0.0/1          198.18.0.1       utun99 (Clash)   1       ★ TUN 劫持前半个公网 (/1 胜过 /0)',
-        '128.0.0.0/1        198.18.0.1       utun99 (Clash)   1       ★ TUN 劫持后半个公网 (/1 胜过 /0)'
+        '100.64.0.0/10      100.64.88.10     tailscale0 (WG)  5       [3] ★ Tailscale 组网 (/10 胜过 Clash /1)'
       );
     }
-    lines.push('0.0.0.0/0          192.168.1.1      en0 (Wi-Fi 6E)   25      默认网关 (东京主路由)');
+    if (ctx.tunEnabled) {
+      lines.push(
+        '0.0.0.0/1          198.18.0.1       utun99 (Clash)   1       [4] ★ Clash TUN 前半公网 (/1 胜过 /0)',
+        '128.0.0.0/1        198.18.0.1       utun99 (Clash)   1       [4] ★ Clash TUN 后半公网 (/1 胜过 /0)'
+      );
+    }
+    lines.push('0.0.0.0/0          192.168.1.1      en0 (Wi-Fi 6E)   25      [5] 默认网关 (东京主路由)');
+    if (ctx.tunEnabled && ctx.clashBypassOverlays === false) {
+      lines.push(
+        '⚠️ 冲突预警: Clash 未放行 Tailscale/ngrok 外层公网隧道！外层包会落入 0.0.0.0/1 被二次代理加密！'
+      );
+    }
     return { lines };
   }
 

@@ -789,6 +789,118 @@ windows.SetsockoptInt(
       '请完整推导：如果在 TUN 模式下去掉防环路机制，一个发往 google.com 的连接会在内核与 Mihomo 之间如何陷入死循环？并对比 Windows 与 Linux 在 Go 源码层是如何打破这个环路的。',
     diagramOrTracePrompt: '画出“有环路（无限套娃）”与“无环路（Control 钩子 -> 物理网卡）”两条路径对比图。',
   },
+  {
+    id: 'tailscale-wireguard-derp',
+    stageId: 3,
+    title: 'Tailscale 组网：tailscale0、WireGuard、STUN 打洞与 DERP 中继',
+    shortTitle: 'Tailscale 与 DERP',
+    prerequisites: ['nat-traversal-frp-stun', 'tun-device'],
+    graphCol: 2,
+    graphRow: 5,
+    learningGoals: [
+      '讲清 Tailscale 如何在本机创建 `tailscale0` 虚拟网卡并注入 `100.64.0.0/10` 路由实现全球虚拟局域网',
+      '理解 WireGuard 端到端加密（UDP 41641）+ Control Plane + STUN UDP 打洞的协作过程',
+      '解释为什么遇到 Symmetric 对称 NAT 时 Tailscale 会自动降级到 HTTPS/443 DERP 中继，且 DERP 服务器依然无法解密你的数据',
+    ],
+    conceptSummary:
+      'Tailscale 结合了三层虚拟网卡 (`tailscale0`, `100.64.0.0/10`)、现代内核级 WireGuard 加密协议与自动 NAT 穿透协调面。通信时先查 MagicDNS 拿到对端 `100.64.x.x`，优先通过 STUN 打洞实现 UDP 41641 P2P 零中转直连；若任一端处于对称型 NAT 或严格防火墙下，自动降级为标准 HTTPS/443 DERP 中继盲转 WireGuard 密文。',
+    analogy:
+      'Tailscale 像给分散在东京、美国和家里的所有电脑发了一套内部短号（100.64.x.x）；拨号时先尝试两头直接拉一根加密直线（STUN P2P），万一大楼保安（对称 NAT）不让直连，就经由戴着眼罩的公共邮局（DERP 443）转寄封口加密信件。',
+    mechanismSteps: [
+      '启动后注册三层虚拟网卡 `tailscale0`（如 `100.64.88.10`），在系统路由表写入 `100.64.0.0/10 -> tailscale0`，同时用 MagicDNS (`100.100.100.100`) 解析 `*.ts.net`。',
+      '发往 `100.64.88.20` 的包命中 `/10` 路由进入 `tailscale0`，WireGuard 用 ChaCha20-Poly1305 加密封装进外层 UDP `41641`。',
+      '双方通过协调服务器交换 STUN 探测到的公网 IP:端口并同时互发 UDP 探测包，在各自 NAT 的 Conntrack 表打洞实现 P2P 直连。',
+      '若运营商 CGNAT 属于对称型 NAT 导致打洞失败，流量无缝降级走 HTTPS/443 DERP 服务器中继，全程仍保持 WireGuard 端到端加密。',
+    ],
+    docs: [
+      {
+        title: 'Tailscale Architecture: WireGuard, MagicDNS & DERP',
+        source: 'Tailscale Docs',
+        url: 'https://tailscale.com/kb/1232/derp-servers',
+        whyRead: '官方详解 DERP 中继为何跑在 HTTPS/443 且无法解密端到端 WireGuard 流量。',
+      },
+    ],
+    caseTitle: '对比 ngrok 与 Tailscale：都是内网穿透，底层原理到底差在哪里？',
+    caseScenario:
+      '开发者既想把本地 `localhost:3000` 临时发给客户预览，又想在咖啡馆用笔记本 SSH 连回家里电脑和美国 GPU 服务器。',
+    caseResolution:
+      'ngrok 是纯应用层 (L7) 反向隧道：不创建虚拟网卡、不改 OS 路由表，主动连云边缘 TCP 443 把单个本地端口映射成公网 HTTPS 域名；Tailscale 是三层 (L3) 虚拟组网：创建 `tailscale0` 网卡并用 WireGuard 把私有设备连成一张加密大内网。',
+    probingQuestions: [
+      '为什么说 DERP 中继服务器虽然转发了你的所有数据包，却完全看不见你传输的 SSH 或网页内容？',
+      'ngrok 和 Tailscale 分别工作在哪一层？为什么运行 ngrok 不会影响你系统的 `route print` 路由表，而 Tailscale 会新增一条 `/10` 路由？',
+    ],
+    commonMisconceptions: [
+      {
+        misconception: '以为开了 Tailscale 之后，所有上百度、上 Google 的公网流量都会全部变成走 Tailscale。',
+        correction: '默认未开启 Exit Node 时，Tailscale 只在路由表写入 `100.64.0.0/10`，只有访问组网内设备才进 `tailscale0`，普通公网流量完全不受影响！',
+      },
+    ],
+    assessmentTask:
+      '请对比 Tailscale（L3 WireGuard + STUN/DERP）与 ngrok（L7 反向 TLS 443 隧道）在系统网卡/路由影响、NAT 穿透路径与适用场景上的核心差异。',
+    diagramOrTracePrompt: '画出访问 100.64.88.20 经 tailscale0 -> WireGuard UDP 41641 -> (P2P 直连 vs DERP 443) 的分支路径图。',
+  },
+  {
+    id: 'multi-overlay-lpm-conflict',
+    stageId: 3,
+    title: '全开叠加栈实战：双网卡 + Clash TUN + Tailscale + ngrok 路由仲裁与避坑',
+    shortTitle: '全开叠加与避坑',
+    prerequisites: ['anti-loop', 'tailscale-wireguard-derp'],
+    graphCol: 2,
+    graphRow: 6,
+    learningGoals: [
+      '背出并证明全开状态下 OS 路由表四级 LPM 优先级金字塔：`/24 (局域网)` > `/10 (Tailscale)` > `/1 (Clash TUN)` > `/0 (物理默认网关)`',
+      '排查并根治真实世界三大叠加冲突：Clash TUN 误劫持 Tailscale 外层 UDP/DERP、Clash Fake-IP 吞掉 `*.ts.net` MagicDNS、Clash 劫持 ngrok 导致切节点断连',
+      '能独立给双网卡 + Clash + Tailscale + ngrok 写出一份零冲突共存配置清单',
+    ],
+    conceptSummary:
+      '当一台电脑同时插着双网卡、开着 Clash TUN、跑着 Tailscale 又挂着 ngrok 时，数据包并不会“乱撞”——一切都严格服从操作系统内核的最长前缀匹配 (LPM)。真正的坑不在内层路由，而在【外层控制隧道被 Clash 的 0/1 和 Fake-IP 误劫持】导致双重加密与 P2P 失效！',
+    analogy:
+      '四个快递通道同时营业：小区直达（/24）最快，内部专线（/10 Tailscale）次之，海外总代理（/1 Clash）兜底剩余公网，而 ngrok 是门卫开的一扇临时对外窗口。只要记得在 Clash 安检门贴上“Tailscale 专线车和 ngrok 窗口专车免检直行”的告示，四套系统就能完美和平共处！',
+    mechanismSteps: [
+      '访问家庭 NAS (`192.168.50.10`)：命中 `/24` → 直接走有线网卡 `en1`，完全绕开 Clash 与 Tailscale。',
+      '访问 Tailscale 节点 (`100.64.88.20`)：命中 `/10`（胜过 Clash `/1`）→ 进入 `tailscale0` 封装 WireGuard；随后外层 UDP 41641 必须在 Clash 中放行直连，否则会落入 `/1` 造成双重加密且 P2P 失效！',
+      '访问公网 Gemini (`198.18.0.11`)：`/24` 和 `/10` 均不命中 → 精准落入 Clash TUN `/1`（胜过默认 `/0`）→ 经美国节点加密出网。',
+      '运行 `ngrok http 3000`：无虚拟网卡干扰；需在 Clash 规则中将 `ngrok.com` / `ngrok-agent.com` 设为 `DIRECT`，避免切换代理节点时把本地隧道掐断。',
+    ],
+    sourceCodeModule: 'Clash Mihomo 零冲突共存配置清单 (tun + dns + rules)',
+    sourceCodeSnippet: `tun:
+  route-exclude-address:
+    - 100.64.0.0/10   # 放行 Tailscale 虚拟网段，绝不与 tailscale0 抢路由
+dns:
+  fake-ip-filter:
+    - "*.ts.net"      # 防止 Clash Fake-IP 劫持 Tailscale MagicDNS
+    - "*.ngrok.com"
+rules:
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,tailscale.com,DIRECT
+  - DOMAIN-SUFFIX,ngrok.com,DIRECT`,
+    docs: [
+      {
+        title: 'Mihomo Docs: TUN route-exclude-address & Fake-IP Filter',
+        source: 'MetaCubeX Official Docs',
+        url: 'https://wiki.metacubex.one/config/inbound/tun/',
+        whyRead: '官方解决 Clash TUN 与 Tailscale / WireGuard / 企业 VPN 共存冲突的核心配置项。',
+      },
+    ],
+    caseTitle: '同时开着 Clash TUN 和 Tailscale，为什么 `tailscale status` 永远显示 relay 且延迟 250ms？',
+    caseScenario:
+      '用户在电脑上同时开启了 Clash TUN 全局代理和 Tailscale，发现访问家里和美西节点全都退化成了极慢的中转，甚至 `*.ts.net` 域名解析出错。',
+    caseResolution:
+      '两大元凶：(1) Clash Fake-IP 劫持了 `*.ts.net` 域名查询返回了 `198.18.x.x`；(2) Tailscale 打包出的外层 UDP 41641 / STUN 探测包落入了 Clash `0.0.0.0/1` 被代理二次封装，导致 STUN 端口错乱无法打洞。配置 `route-exclude-address: [100.64.0.0/10]`、`fake-ip-filter` 与 Tailscale/ngrok `DIRECT` 规则后立刻恢复满速 P2P！',
+    probingQuestions: [
+      '既然 `100.64.0.0/10` 已经在前缀长度上战胜了 Clash 的 `0.0.0.0/1`，为什么不开 Clash 放行规则时，Tailscale 依然会被 Clash 误劫持？',
+      '如果同时把双网卡有线口填了默认网关，又开了 Clash TUN 和 Tailscale，访问 `192.168.50.10`、`100.64.88.20` 和 `gemini.google.com` 分别会命中哪一条路由？',
+    ],
+    commonMisconceptions: [
+      {
+        misconception: '以为一台电脑上绝对不能同时开 Clash、Tailscale 和 ngrok，必须关掉一个才能用另一个。',
+        correction: '只要理解 LPM 优先级并把 Tailscale/ngrok 的外层隧道和 MagicDNS 加入 Clash 放行白名单，四套网络栈可以在同一台电脑上长期稳定共存！',
+      },
+    ],
+    assessmentTask:
+      '请针对一台同时运行「双网卡 + Clash TUN + Tailscale + ngrok」的电脑，画出四类目标流量（内网 NAS、Tailscale 节点、公网 Gemini、ngrok 外部回流）的精确路径，并写出避免 Clash 误劫持的三条核心配置。',
+    diagramOrTracePrompt: '画出 /24 -> en1、/10 -> tailscale0、/1 -> Clash utun99、/0 -> en0 四级路由表及外层隧道放行绕过路径图。',
+  },
 
   // ===================== 阶段 4：DNS 系统 =====================
   {

@@ -54,8 +54,11 @@ export interface GlobeSpaceSpec {
   builtinDevices: BuiltinDevice3DId[];
 }
 
+/** Compact miniature architectural scale on the Macro Earth Globe so all buildings sit strictly on land without spilling into the ocean */
+export const BUILDING_GLOBE_SCALE = 0.34;
+
 /**
- * Six recognizable real-world architectural spaces placed on the 3D Earth Globe.
+ * Six recognizable real-world architectural spaces placed strictly ON LAND on the 3D Earth Globe.
  * On the macro Earth Globe, ONLY these buildings/rooms/corridors are shown;
  * clicking into any building enters its interior room where the hosts, switches,
  * routers, and servers physically reside.
@@ -66,10 +69,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '东京家庭房间（客厅 · 书房 · 弱电箱）',
     shortLabel: '东京家庭房间',
     spaceTypeLabel: '住宅房间',
-    regionLabel: '日本 · 东京',
+    regionLabel: '日本 · 本州西中',
     description: '用户日常使用的书房与客厅空间，内含工作站电脑、客厅 Wi-Fi 6 AP、弱电箱交换机、NAS、主路由器与入户光猫。',
     kind: 'residential',
-    geo: { lat: 46, lon: 138 },
+    geo: { lat: 34.9, lon: 133.4 },
     accentHex: '#0284c7',
     accentNum: 0x0284c7,
     roomWidth: 16.4,
@@ -77,7 +80,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.4,
     interiorCamPos: [0.4, 15.2, 20.6],
     interiorCamTarget: [0.0, 1.3, 0.2],
-    globePacketHeight: 2.75,
+    globePacketHeight: 1.24,
     builtinDevices: ['pc-host', 'wifi-ap', 'lan-switch', 'lan-nas', 'home-router', 'fiber-ont'],
   },
   'tokyo-telecom-corridor': {
@@ -85,10 +88,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '东京 NTT 接入楼道与城域机房',
     shortLabel: 'NTT 接入楼道',
     spaceTypeLabel: '运营商楼道',
-    regionLabel: '日本 · 东京局端',
+    regionLabel: '日本 · 北部局端',
     description: '居民小区光纤汇聚进入的运营商弱电走廊与城域机房，部署着 NTT 宽带汇聚网关 (BNG) 与上游公共 DNS 服务器。',
     kind: 'corridor',
-    geo: { lat: 36, lon: 153 },
+    geo: { lat: 43.2, lon: 142.6 },
     accentHex: '#e11d48',
     accentNum: 0xe11d48,
     roomWidth: 13.6,
@@ -96,7 +99,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.2,
     interiorCamPos: [0.4, 11.4, 15.2],
     interiorCamTarget: [0.0, 1.1, 0.1],
-    globePacketHeight: 2.9,
+    globePacketHeight: 1.3,
     builtinDevices: ['isp-gateway', 'dns-server'],
   },
   'chiba-cable-station': {
@@ -104,10 +107,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '千叶跨洋海缆登陆站大厅',
     shortLabel: '千叶海缆登陆站',
     spaceTypeLabel: '海缆机房',
-    regionLabel: '日本 · 千叶海岸',
+    regionLabel: '日本 · 关东千叶',
     description: '太平洋西岸的海底光缆登陆站，负责将东京城域流量注入 9,000 公里长的 FASTER 跨太平洋海底光缆。',
     kind: 'landing',
-    geo: { lat: 21, lon: 160 },
+    geo: { lat: 36.5, lon: 140.4 },
     accentHex: '#0066ff',
     accentNum: 0x0066ff,
     roomWidth: 11.4,
@@ -115,7 +118,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.2,
     interiorCamPos: [0.0, 10.2, 13.8],
     interiorCamTarget: [0.0, 1.1, 0.0],
-    globePacketHeight: 2.8,
+    globePacketHeight: 1.28,
     builtinDevices: ['jp-ixp'],
   },
   'la-ixp-hall': {
@@ -123,10 +126,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '洛杉矶 One Wilshire 互联走廊',
     shortLabel: '洛杉矶互联走廊',
     spaceTypeLabel: '交叉互联楼道',
-    regionLabel: '美国 · 洛杉矶',
+    regionLabel: '美国 · 南加州洛杉矶',
     description: '北美西海岸核心 Meet-Me Room 交叉互联走廊，海底光缆在此登陆并通过光纤桥架交接给美西机房运营商。',
     kind: 'ixp',
-    geo: { lat: 33, lon: -138 },
+    geo: { lat: 33.4, lon: -115.4 },
     accentHex: '#6366f1',
     accentNum: 0x6366f1,
     roomWidth: 11.6,
@@ -134,7 +137,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.4,
     interiorCamPos: [0.0, 10.4, 14.0],
     interiorCamTarget: [0.0, 1.1, 0.0],
-    globePacketHeight: 3.25,
+    globePacketHeight: 1.42,
     builtinDevices: ['us-ixp'],
   },
   'us-proxy-datacenter': {
@@ -142,10 +145,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '美西代理 VPS 数据中心机房',
     shortLabel: '美西代理机房',
     spaceTypeLabel: '数据中心机房',
-    regionLabel: '美国 · 加州西部',
+    regionLabel: '美国 · 西北俄勒冈',
     description: '部署美国代理出口节点 (45.77.120.88) 的冷通道机房，在这里解密来自东京的 Clash 隧道并以美国公网 IP 重建连接。',
     kind: 'datacenter',
-    geo: { lat: 47, lon: -126 },
+    geo: { lat: 46.5, lon: -119.0 },
     accentHex: '#7c3aed',
     accentNum: 0x7c3aed,
     roomWidth: 11.6,
@@ -153,7 +156,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.4,
     interiorCamPos: [0.0, 10.4, 14.2],
     interiorCamTarget: [0.0, 1.1, 0.0],
-    globePacketHeight: 2.85,
+    globePacketHeight: 1.26,
     builtinDevices: ['proxy-server'],
   },
   'us-cloud-campus': {
@@ -161,10 +164,10 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     name: '硅谷云园区与 CDN 边缘机房',
     shortLabel: '硅谷云与 CDN 园区',
     spaceTypeLabel: '云数据中心园区',
-    regionLabel: '美国 · 硅谷',
+    regionLabel: '美国 · 北加州硅谷',
     description: '由边缘加速大厅与核心推理机房组成的云园区，包含 Anycast CDN 边缘节点与 Google Gemini 源站服务器集群。',
     kind: 'campus',
-    geo: { lat: 20, lon: -122 },
+    geo: { lat: 39.2, lon: -119.5 },
     accentHex: '#059669',
     accentNum: 0x059669,
     roomWidth: 13.8,
@@ -172,7 +175,7 @@ export const GLOBE_SPACES: Record<GlobeSpaceId, GlobeSpaceSpec> = {
     wallHeight: 4.5,
     interiorCamPos: [0.0, 11.6, 15.6],
     interiorCamTarget: [0.0, 1.15, 0.0],
-    globePacketHeight: 2.9,
+    globePacketHeight: 1.28,
     builtinDevices: ['cdn-edge', 'public-server'],
   },
 };
@@ -279,7 +282,7 @@ export function getDeviceInteriorPos(
  */
 export function getSpaceGlobeWorldPos(
   spaceId: GlobeSpaceId,
-  liftOutward = 0.45
+  liftOutward = 0.24
 ): Vec3Tuple {
   const space = GLOBE_SPACES[spaceId];
   return deviceLocalToGlobeWorld(space.geo.lat, space.geo.lon, 0, liftOutward, 0, 1.0, GLOBE_RADIUS);

@@ -103,6 +103,10 @@ interface PcDesktopPanelProps {
   onToggleFakeIp: () => void;
   cdnCacheHit: boolean;
   onToggleCdnCacheHit: () => void;
+  tailscaleEnabled: boolean;
+  onToggleTailscale: () => void;
+  clashBypassOverlays: boolean;
+  onToggleClashBypass: () => void;
   clashRules: PcClashRuleItem[];
   onChangeRuleAction: (ruleId: string, action: ClashRuleAction) => void;
   onAddClashRule: (domain: string, action: ClashRuleAction) => void;
@@ -126,6 +130,10 @@ export function PcDesktopPanel({
   onToggleFakeIp,
   cdnCacheHit,
   onToggleCdnCacheHit,
+  tailscaleEnabled,
+  onToggleTailscale,
+  clashBypassOverlays,
+  onToggleClashBypass,
   clashRules,
   onChangeRuleAction,
   onAddClashRule,
@@ -142,13 +150,14 @@ export function PcDesktopPanel({
 
   const pcDevices = Object.values(allDevices).filter((d) => d.category === 'host');
   const quickCommands = [
+    'route print',
+    'ipconfig',
+    'tailscale status',
+    'ngrok status',
     'ping gemini.google.com',
     'traceroute gemini.google.com',
     'nslookup gemini.google.com',
     'curl -I youtube.com',
-    'ipconfig',
-    'route print',
-    'arp -a',
   ];
 
   const handleSubmitCmd = (e: React.FormEvent) => {
@@ -268,6 +277,38 @@ export function PcDesktopPanel({
             <span className="text-[10px] font-medium text-slate-500">CDN 缓存</span>
             <span className="mt-0.5 font-mono text-xs font-semibold">
               {cdnCacheHit ? 'HIT 命中' : 'MISS 回源'}
+            </span>
+          </button>
+        </div>
+
+        {/* Overlay Stack Toggles (Tailscale + Clash Bypass Conflict) */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleTailscale}
+            className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
+              tailscaleEnabled
+                ? 'border-teal-300 bg-teal-50/70 text-teal-950'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span className="text-[11px] font-medium">Tailscale (tailscale0)</span>
+            <span className="font-mono text-[11px] font-semibold">
+              {tailscaleEnabled ? '/10 UP' : 'OFF'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleClashBypass}
+            className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
+              clashBypassOverlays
+                ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                : 'border-rose-300 bg-rose-50 text-rose-900'
+            }`}
+          >
+            <span className="text-[11px] font-medium">Clash 叠加放行</span>
+            <span className="font-mono text-[11px] font-semibold">
+              {clashBypassOverlays ? '已放行' : '⚠️ 误劫持'}
             </span>
           </button>
         </div>

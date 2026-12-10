@@ -17,6 +17,7 @@ import {
   BUILTIN_DEVICE_GEO,
   getGlobeSurfaceFrame,
   GLOBE_RADIUS,
+  isPointOnLand,
   sampleGlobeArcPoint,
 } from './globeMath';
 import {
@@ -348,7 +349,16 @@ test('Hierarchical Globe Spaces partition all 13 devices cleanly with non-overla
   }
   assert.equal(covered.size, Object.keys(DEVICES_3D).length);
 
-  // Verify the 6 buildings on the Earth Globe do not collide
+  // Verify ALL 6 architectural buildings sit strictly ON LAND inside the rendered continent polygons!
+  for (const s of GLOBE_SPACE_LIST) {
+    assert.equal(
+      isPointOnLand(s.geo.lat, s.geo.lon),
+      true,
+      `Building ${s.id} (${s.geo.lat}, ${s.geo.lon}) must sit strictly ON LAND, not in the ocean!`
+    );
+  }
+
+  // Verify the 6 compactly scaled buildings on the Earth Globe do not collide (plinth diameter ~1.10)
   const buildingWorldPos = GLOBE_SPACE_LIST.map((s) => ({
     id: s.id,
     pos: getSpaceGlobeWorldPos(s.id, 0),
@@ -358,7 +368,7 @@ test('Hierarchical Globe Spaces partition all 13 devices cleanly with non-overla
       const a = buildingWorldPos[i];
       const b = buildingWorldPos[j];
       const d = Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]);
-      assert.ok(d >= 3.2, `Buildings ${a.id} and ${b.id} too close on globe: ${d.toFixed(2)}`);
+      assert.ok(d >= 1.5, `Buildings ${a.id} and ${b.id} too close on globe: ${d.toFixed(2)}`);
     }
   }
 
@@ -467,6 +477,137 @@ test('FRP NAT Traversal scenario punches outbound tunnel from Home NAS to VPS th
   const finalNas = plan.stages[plan.stages.length - 1];
   assert.equal(finalNas.deviceId, 'lan-nas');
   assert.equal(finalNas.activeLayer, 'L7');
+});
+
+test('Tailscale Mesh scenario supports both STUN P2P UDP 41641 direct and Symmetric NAT DERP 443 fallback', () => {
+  const p2pPlan = build3DPacketLifecycle(
+    'tailscale_mesh_p2p',
+    { ...SCENARIOS_3D.tailscale_mesh_p2p.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { tailscaleDerpFallback: false, clashBypassOverlays: true }
+  );
+  const tsNicStage = p2pPlan.stages.find((s) => s.activeSoftware === 'tailscale-nic');
+  assert.ok(tsNicStage, 'Tailscale tailscale0 virtual NIC stage must exist');
+  assert.equal(
+    p2pPlan.stages.some((s) => s.id === 'ts-us-ixp-direct'),
+    true,
+    'STUN P2P direct mode must bypass DERP/proxy relay'
+  );
+  assert.equal(
+    p2pPlan.stages.some((s) => s.deviceId === 'proxy-server'),
+    false,
+    'STUN P2P direct mode must not route through proxy-server'
+  );
+
+  const derpPlan = build3DPacketLifecycle(
+    'tailscale_mesh_p2p',
+    { ...SCENARIOS_3D.tailscale_mesh_p2p.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { tailscaleDerpFallback: true, clashBypassOverlays: true }
+  );
+  const derpHop = derpPlan.stages.find((s) => s.deviceId === 'proxy-server');
+  assert.ok(derpHop, 'Symmetric NAT DERP fallback must relay through proxy-server DERP node');
+  assert.equal(derpHop.frame.draft.protocol, 'TCP');
+  assert.equal(derpHop.frame.draft.dstPort, 443);
+});
+
+test('ngrok Reverse Tunnel establishes outbound TLS 443, reverses via double DNAT to localhost:3000, and warns on Clash hijack', () => {
+  const cleanPlan = build3DPacketLifecycle(
+    'ngrok_reverse_tunnel',
+    { ...SCENARIOS_3D.ngrok_reverse_tunnel.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { tunEnabled: true, clashBypassOverlays: true }
+  );
+  assert.equal(cleanPlan.stages[0].activeSoftware, 'ngrok');
+  assert.ok(cleanPlan.stages.some((s) => s.id === 'ng-edge-reverse'));
+  assert.ok(cleanPlan.stages.some((s) => s.id === 'ng-in-isp-dnat'));
+  assert.ok(cleanPlan.stages.some((s) => s.id === 'ng-in-router-dnat'));
+  const lastClean = cleanPlan.stages[cleanPlan.stages.length - 1];
+  assert.equal(lastClean.deviceId, 'pc-host');
+  assert.equal(lastClean.frame.draft.dstPort, 3000);
+  assert.equal(cleanPlan.stages.some((s) => s.id === 'ng-clash-hijack'), false);
+
+  const conflictPlan = build3DPacketLifecycle(
+    'ngrok_reverse_tunnel',
+    { ...SCENARIOS_3D.ngrok_reverse_tunnel.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { tunEnabled: true, clashBypassOverlays: false }
+  );
+  assert.equal(
+    conflictPlan.stages.some((s) => s.id === 'ng-clash-hijack' && s.activeSoftware === 'clash'),
+    true,
+    'Disabling Clash overlay bypass must trigger explicit ngrok hijack conflict stage'
+  );
+});
+
+test('All-On Multi-Overlay Stack (Dual NIC + Clash TUN + Tailscale + ngrok) arbitrates /24 > /10 > /1 > /0 and detects Clash conflict', () => {
+  const lanPlan = build3DPacketLifecycle(
+    'multi_overlay_all_on',
+    { ...SCENARIOS_3D.multi_overlay_all_on.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { multiOverlayTarget: 'lan-nas', tunEnabled: true, clashBypassOverlays: true }
+  );
+  assert.equal(lanPlan.stages[lanPlan.stages.length - 1].deviceId, 'lan-nas');
+
+  const tsConflictPlan = build3DPacketLifecycle(
+    'multi_overlay_all_on',
+    { ...SCENARIOS_3D.multi_overlay_all_on.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { multiOverlayTarget: 'tailscale', tunEnabled: true, clashBypassOverlays: false }
+  );
+  assert.equal(
+    tsConflictPlan.stages.some((s) => s.id === 'ts-clash-conflict' && s.activeSoftware === 'clash'),
+    true,
+    'All-On Tailscale with Clash bypass disabled must expose double-encapsulation conflict'
+  );
+
+  const geminiPlan = build3DPacketLifecycle(
+    'multi_overlay_all_on',
+    { ...SCENARIOS_3D.multi_overlay_all_on.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { multiOverlayTarget: 'public-gemini', tunEnabled: true, clashBypassOverlays: true }
+  );
+  assert.ok(geminiPlan.stages.some((s) => s.activeSoftware === 'clash-tun'));
+  assert.equal(geminiPlan.stages[geminiPlan.stages.length - 1].deviceId, 'public-server');
+
+  const ngrokPlan = build3DPacketLifecycle(
+    'multi_overlay_all_on',
+    { ...SCENARIOS_3D.multi_overlay_all_on.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG,
+    { multiOverlayTarget: 'ngrok', tunEnabled: true, clashBypassOverlays: true }
+  );
+  assert.equal(ngrokPlan.stages[0].activeSoftware, 'ngrok');
+
+  // Verify PC CLI terminal reflects All-On routing table, Tailscale, and ngrok status
+  const cliCtx = {
+    sourceDeviceId: 'pc-host',
+    sourceIp: '192.168.1.105',
+    tunEnabled: true,
+    fakeIpEnabled: true,
+    cdnCacheHit: true,
+    tailscaleEnabled: true,
+    tailscaleDerpFallback: false,
+    ngrokEnabled: true,
+    clashBypassOverlays: false,
+    clashRules: DEFAULT_PC_CLASH_RULES,
+    topology: createDefaultTopologyState(),
+    allDevices: DEVICES_3D,
+  };
+  const routeOut = executePcTerminalCommand('route print', cliCtx);
+  assert.ok(routeOut.lines.some((l) => l.includes('100.64.0.0/10')));
+  assert.ok(routeOut.lines.some((l) => l.includes('冲突预警')));
+  const tsOut = executePcTerminalCommand('tailscale status', cliCtx);
+  assert.ok(tsOut.lines.some((l) => l.includes('clash-hijacked')));
+  const ngOut = executePcTerminalCommand('ngrok status', cliCtx);
+  assert.ok(ngOut.lines.some((l) => l.includes('127.0.0.1:3000')));
 });
 
 

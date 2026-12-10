@@ -35,6 +35,7 @@ import {
   SCENARIOS_3D,
   type Device3DId,
   type Device3DSpec,
+  type MultiOverlayTarget,
   type PacketIntervention,
   type Scenario3DId,
 } from '../simulation/packetLifecycle3d';
@@ -87,6 +88,13 @@ import {
   TopologyBuilderPanel,
   type TerminalEntry,
 } from './three/SandboxDockPanels';
+import { ViewportGizmo, type ViewportGizmoHandle } from './three/ViewportGizmo';
+import {
+  computeAxisSnapCameraPos,
+  computeFreeTumbleOrbit,
+  computeOrbitDeltaPos,
+  computeScreenSpacePanDelta,
+} from '../simulation/viewportGizmoMath';
 
 interface PacketLifecycle3DProps {
   dualConfig: DualNicConfig;
@@ -127,8 +135,8 @@ function loadWorkbenchPrefs(): SavedWorkbenchPrefs {
 }
 
 const OVERVIEW_CAM = {
-  pos: [-49.0, 25.5, 1.5] as [number, number, number],
-  target: [0, 0.8, 0] as [number, number, number],
+  pos: [-39.5, 24.5, 1.8] as [number, number, number],
+  target: [0, 3.2, 0] as [number, number, number],
 };
 
 const MEDIUM_COLORS: Record<CableMedium, number> = {
@@ -160,6 +168,78 @@ const WORKBENCH_TABS: Array<{
   { id: 'bytes', label: '字节与改包', shortLabel: '字节', icon: Binary },
 ];
 
+interface GoldenScenarioGroup {
+  id: string;
+  label: string;
+  defaultScenario: Scenario3DId;
+  subScenarios?: Array<{
+    id: Scenario3DId;
+    label: string;
+  }>;
+}
+
+const GOLDEN_SCENARIO_GROUPS: GoldenScenarioGroup[] = [
+  {
+    id: 'lan',
+    label: '局域网直连',
+    defaultScenario: 'dual_nas_lan',
+  },
+  {
+    id: 'public',
+    label: 'DNS 与公网',
+    defaultScenario: 'dual_baidu_wifi',
+    subScenarios: [
+      { id: 'dual_baidu_wifi', label: '标准公网直连 (HTTPS)' },
+      { id: 'dns_query_flow', label: 'DNS 域名解析 (UDP/53)' },
+    ],
+  },
+  {
+    id: 'nat-ipv6',
+    label: 'NAT 与 IPv6',
+    defaultScenario: 'nat_cgnat_pat',
+    subScenarios: [
+      { id: 'nat_cgnat_pat', label: '双层 NAT / CGNAT (NAT444)' },
+      { id: 'ipv6_direct_global', label: 'IPv6 全球直连 (零 NAT)' },
+    ],
+  },
+  {
+    id: 'clash',
+    label: 'Clash 代理分流',
+    defaultScenario: 'jp_us_gemini_tun',
+    subScenarios: [
+      { id: 'jp_us_gemini_tun', label: '代理出境 PROXY (日本→美IP→Gemini)' },
+      { id: 'clash_bili_direct', label: '规则直连 DIRECT (Bilibili 绕开代理)' },
+    ],
+  },
+  {
+    id: 'tunnel',
+    label: '内网穿透',
+    defaultScenario: 'ngrok_reverse_tunnel',
+    subScenarios: [
+      { id: 'ngrok_reverse_tunnel', label: 'ngrok 本机暴露 (localhost:3000)' },
+      { id: 'nat_traversal_frp', label: 'FRP 家里 NAS 穿透 (VPS 7000)' },
+    ],
+  },
+  {
+    id: 'tailscale',
+    label: 'Tailscale 组网',
+    defaultScenario: 'tailscale_mesh_p2p',
+  },
+  {
+    id: 'all-on',
+    label: '全开冲突演示',
+    defaultScenario: 'multi_overlay_all_on',
+  },
+];
+
+function findScenarioGroup(id: Scenario3DId): GoldenScenarioGroup {
+  return (
+    GOLDEN_SCENARIO_GROUPS.find(
+      (g) => g.defaultScenario === id || g.subScenarios?.some((sub) => sub.id === id)
+    ) ?? GOLDEN_SCENARIO_GROUPS[3]
+  );
+}
+
 function disposeObject3D(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -190,12 +270,17 @@ export function PacketLifecycle3D({
   const [tunEnabled, setTunEnabled] = useState<boolean>(clashConfig.inboundMode === 'tun');
   const [fakeIpEnabled, setFakeIpEnabled] = useState<boolean>(clashConfig.dnsMode === 'fake_ip');
   const [cdnCacheHit, setCdnCacheHit] = useState<boolean>(true);
+  const [tailscaleEnabled, setTailscaleEnabled] = useState<boolean>(true);
+  const [tailscaleDerpFallback, setTailscaleDerpFallback] = useState<boolean>(false);
+  const [ngrokEnabled] = useState<boolean>(true);
+  const [clashBypassOverlays, setClashBypassOverlays] = useState<boolean>(true);
+  const [multiOverlayTarget, setMultiOverlayTarget] = useState<MultiOverlayTarget>('tailscale');
   const [terminalHistory, setTerminalHistory] = useState<TerminalEntry[]>([
     {
       id: 1,
       command: 'help',
       output: [
-        '欢迎进入东京电脑真实网络终端！输入 ping / traceroute / nslookup / curl -I / ipconfig / route print / arp -a，输出与 3D 实时接线、Clash 规则及 CDN 状态 100% 同步。',
+        '欢迎进入东京电脑真实网络终端！输入 ping / traceroute / nslookup / curl -I / ipconfig / route print / tailscale status / ngrok status / arp -a，输出与 3D 实时接线、Clash、Tailscale 与 ngrok 状态 100% 同步。',
       ],
     },
   ]);
@@ -242,6 +327,9 @@ export function PacketLifecycle3D({
         cdnCacheHit,
         tunEnabled,
         fakeIpEnabled,
+        tailscaleDerpFallback,
+        clashBypassOverlays,
+        multiOverlayTarget,
       }),
     [
       scenarioId,
@@ -254,6 +342,9 @@ export function PacketLifecycle3D({
       cdnCacheHit,
       tunEnabled,
       fakeIpEnabled,
+      tailscaleDerpFallback,
+      clashBypassOverlays,
+      multiOverlayTarget,
     ]
   );
 
@@ -275,6 +366,7 @@ export function PacketLifecycle3D({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const gizmoRef = useRef<ViewportGizmoHandle | null>(null);
 
   // Level 1 (Macro Earth Globe) scene containers
   const globeRootRef = useRef<THREE.Group | null>(null);
@@ -317,6 +409,7 @@ export function PacketLifecycle3D({
 
   const cameraGoalPosRef = useRef<THREE.Vector3>(new THREE.Vector3(...OVERVIEW_CAM.pos));
   const cameraGoalTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(...OVERVIEW_CAM.target));
+  const cameraGoalUpRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 1, 0));
   const cameraTransitioningRef = useRef<boolean>(false);
   const packetProgressRef = useRef<number>(0);
   const packetRigRef = useRef<MatryoshkaPacketRig | null>(null);
@@ -353,6 +446,7 @@ export function PacketLifecycle3D({
     }
     cameraGoalPosRef.current.set(...OVERVIEW_CAM.pos);
     cameraGoalTargetRef.current.set(...OVERVIEW_CAM.target);
+    cameraGoalUpRef.current.set(0, 1, 0);
     cameraTransitioningRef.current = true;
   }, []);
 
@@ -367,6 +461,7 @@ export function PacketLifecycle3D({
     manualGlideTRef.current = 1;
 
     if (switchedContext && cameraRef.current && controlsRef.current) {
+      cameraRef.current.up.set(0, 1, 0);
       cameraRef.current.position.set(
         space.interiorCamPos[0] * 1.16,
         space.interiorCamPos[1] * 1.16,
@@ -376,6 +471,7 @@ export function PacketLifecycle3D({
     }
     cameraGoalPosRef.current.set(...space.interiorCamPos);
     cameraGoalTargetRef.current.set(...space.interiorCamTarget);
+    cameraGoalUpRef.current.set(0, 1, 0);
     cameraTransitioningRef.current = true;
   }, []);
 
@@ -386,6 +482,7 @@ export function PacketLifecycle3D({
       const space = GLOBE_SPACES[spId];
       cameraGoalPosRef.current.set(...space.interiorCamPos);
       cameraGoalTargetRef.current.set(...space.interiorCamTarget);
+      cameraGoalUpRef.current.set(0, 1, 0);
       cameraTransitioningRef.current = true;
     } else {
       flyToOverview();
@@ -406,12 +503,140 @@ export function PacketLifecycle3D({
     const focus = getInteriorDeviceFocusCamera(spec, allDevicesRef.current);
     if (switchingSpace && cameraRef.current && controlsRef.current) {
       const space = GLOBE_SPACES[targetSpaceId];
+      cameraRef.current.up.set(0, 1, 0);
       cameraRef.current.position.set(...space.interiorCamPos);
       controlsRef.current.target.set(...space.interiorCamTarget);
     }
     cameraGoalPosRef.current.set(...focus.pos);
     cameraGoalTargetRef.current.set(...focus.target);
+    cameraGoalUpRef.current.set(0, 1, 0);
     cameraTransitioningRef.current = true;
+  }, []);
+
+  // Blender-style Viewport Gizmo Handlers (XYZ axis snap, 360° free tumble on globe, hold-to-pan, hold-to-zoom, reset)
+  const handleGizmoSnapAxis = useCallback((axisDir: [number, number, number]) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const nextPos = computeAxisSnapCameraPos(
+      [ctrl.target.x, ctrl.target.y, ctrl.target.z],
+      [cam.position.x, cam.position.y, cam.position.z],
+      axisDir
+    );
+    cameraGoalPosRef.current.set(nextPos[0], nextPos[1], nextPos[2]);
+    cameraGoalTargetRef.current.copy(ctrl.target);
+    cameraGoalUpRef.current.set(0, 1, 0);
+    cameraTransitioningRef.current = true;
+  }, []);
+
+  const handleGizmoOrbitDrag = useCallback((dx: number, dy: number) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    cameraTransitioningRef.current = false;
+    if (activeSpaceRef.current === null) {
+      // Unconstrained 360° quaternion free tumble on Earth Globe (can spin past South/North pole forever!)
+      const next = computeFreeTumbleOrbit(
+        [ctrl.target.x, ctrl.target.y, ctrl.target.z],
+        [cam.position.x, cam.position.y, cam.position.z],
+        [cam.up.x, cam.up.y, cam.up.z],
+        dx,
+        dy,
+        0.01
+      );
+      cam.position.set(next.pos[0], next.pos[1], next.pos[2]);
+      cam.up.set(next.up[0], next.up[1], next.up[2]);
+      cam.lookAt(ctrl.target);
+    } else {
+      const nextPos = computeOrbitDeltaPos(
+        [ctrl.target.x, ctrl.target.y, ctrl.target.z],
+        [cam.position.x, cam.position.y, cam.position.z],
+        dx,
+        dy,
+        ctrl.minPolarAngle,
+        ctrl.maxPolarAngle
+      );
+      cam.position.set(nextPos[0], nextPos[1], nextPos[2]);
+      ctrl.update();
+    }
+  }, []);
+
+  const handleGizmoPanDrag = useCallback((dx: number, dy: number) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    const container = mountRef.current;
+    if (!cam || !ctrl || !container) return;
+    cameraTransitioningRef.current = false;
+    cam.updateMatrixWorld();
+    const m = cam.matrixWorld.elements;
+    const right: [number, number, number] = [m[0], m[1], m[2]];
+    const up: [number, number, number] = [m[4], m[5], m[6]];
+    const dist = cam.position.distanceTo(ctrl.target);
+    const delta = computeScreenSpacePanDelta(
+      dx,
+      dy,
+      right,
+      up,
+      dist,
+      cam.fov,
+      Math.max(container.clientHeight, 1)
+    );
+    cam.position.x += delta[0];
+    cam.position.y += delta[1];
+    cam.position.z += delta[2];
+    ctrl.target.x += delta[0];
+    ctrl.target.y += delta[1];
+    ctrl.target.z += delta[2];
+    if (activeSpaceRef.current !== null) {
+      ctrl.update();
+    } else {
+      cam.lookAt(ctrl.target);
+    }
+  }, []);
+
+  const handleGizmoZoomDrag = useCallback((dy: number) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    cameraTransitioningRef.current = false;
+    const ox = cam.position.x - ctrl.target.x;
+    const oy = cam.position.y - ctrl.target.y;
+    const oz = cam.position.z - ctrl.target.z;
+    const curDist = Math.max(1e-3, Math.hypot(ox, oy, oz));
+    const scale = Math.exp(dy * 0.0085);
+    const nextDist = Math.min(ctrl.maxDistance, Math.max(ctrl.minDistance, curDist * scale));
+    const ratio = nextDist / curDist;
+    cam.position.set(
+      ctrl.target.x + ox * ratio,
+      ctrl.target.y + oy * ratio,
+      ctrl.target.z + oz * ratio
+    );
+    if (activeSpaceRef.current !== null) {
+      ctrl.update();
+    } else {
+      cam.lookAt(ctrl.target);
+    }
+  }, []);
+
+  const handleGizmoResetView = useCallback(() => {
+    const spId = activeSpaceRef.current;
+    const devId = focusedDeviceRef.current;
+    cameraGoalUpRef.current.set(0, 1, 0);
+    if (devId && allDevicesRef.current[devId]) {
+      const focus = getInteriorDeviceFocusCamera(allDevicesRef.current[devId], allDevicesRef.current);
+      cameraGoalPosRef.current.set(...focus.pos);
+      cameraGoalTargetRef.current.set(...focus.target);
+      cameraTransitioningRef.current = true;
+    } else if (spId) {
+      const space = GLOBE_SPACES[spId];
+      cameraGoalPosRef.current.set(...space.interiorCamPos);
+      cameraGoalTargetRef.current.set(...space.interiorCamTarget);
+      cameraTransitioningRef.current = true;
+    } else {
+      cameraGoalPosRef.current.set(...OVERVIEW_CAM.pos);
+      cameraGoalTargetRef.current.set(...OVERVIEW_CAM.target);
+      cameraTransitioningRef.current = true;
+    }
   }, []);
 
   // Keyboard navigation: Escape steps back cleanly (Device -> Room -> Earth Globe); Left/Right step hops
@@ -617,6 +842,10 @@ export function PacketLifecycle3D({
         tunEnabled,
         fakeIpEnabled,
         cdnCacheHit,
+        tailscaleEnabled,
+        tailscaleDerpFallback,
+        ngrokEnabled,
+        clashBypassOverlays,
         clashRules,
         topology,
         allDevices,
@@ -659,6 +888,10 @@ export function PacketLifecycle3D({
       tunEnabled,
       fakeIpEnabled,
       cdnCacheHit,
+      tailscaleEnabled,
+      tailscaleDerpFallback,
+      ngrokEnabled,
+      clashBypassOverlays,
       clashRules,
       allDevices,
       handleVisitWebsite,
@@ -737,16 +970,20 @@ export function PacketLifecycle3D({
     controls.panSpeed = 1.05;
     controls.zoomSpeed = 1.08;
     controls.mouseButtons = {
-      LEFT: THREE.MOUSE.ROTATE,
-      MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: THREE.MOUSE.PAN,
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.ROTATE,
     };
     controls.target.set(...OVERVIEW_CAM.target);
     controls.minPolarAngle = 0.12;
     controls.maxPolarAngle = Math.PI - 0.12;
     controls.minDistance = 22;
     controls.maxDistance = 88;
+    // Disabled on Macro Earth Globe so unconstrained 360° quaternion tumbling never clamps at poles;
+    // re-enabled automatically when entering any Interior Room!
+    controls.enabled = activeSpaceRef.current !== null;
     controlsRef.current = controls;
+    camera.lookAt(controls.target);
 
     const onControlStart = () => {
       cameraTransitioningRef.current = false;
@@ -813,7 +1050,7 @@ export function PacketLifecycle3D({
 
     // Build Hero Matryoshka 3D Packet
     const packetRig = buildMatryoshkaPacket();
-    packetRig.group.scale.setScalar(0.86);
+    packetRig.group.scale.setScalar(0.54);
     packetRigRef.current = packetRig;
     scene.add(packetRig.group);
 
@@ -836,8 +1073,59 @@ export function PacketLifecycle3D({
     };
 
     let isPointerDragging = false;
+    let globeDragMode: 'none' | 'pan' | 'tumble' = 'none';
+    let lastGlobeX = 0;
+    let lastGlobeY = 0;
+    let activeGlobePointerId: number | null = null;
 
     const onPointerMove = (e: PointerEvent) => {
+      // Unconstrained 360° Earth Globe dragging (Left = Pan, Middle/Right = Infinite Free-Tumble Orbit)
+      if (activeSpaceRef.current === null && globeDragMode !== 'none') {
+        if (activeGlobePointerId !== null && e.pointerId !== activeGlobePointerId) return;
+        const dx = e.clientX - lastGlobeX;
+        const dy = e.clientY - lastGlobeY;
+        lastGlobeX = e.clientX;
+        lastGlobeY = e.clientY;
+        if (dx === 0 && dy === 0) return;
+
+        if (globeDragMode === 'tumble') {
+          const next = computeFreeTumbleOrbit(
+            [controls.target.x, controls.target.y, controls.target.z],
+            [camera.position.x, camera.position.y, camera.position.z],
+            [camera.up.x, camera.up.y, camera.up.z],
+            dx,
+            dy,
+            0.0075
+          );
+          camera.position.set(next.pos[0], next.pos[1], next.pos[2]);
+          camera.up.set(next.up[0], next.up[1], next.up[2]);
+          camera.lookAt(controls.target);
+        } else if (globeDragMode === 'pan') {
+          camera.updateMatrixWorld();
+          const m = camera.matrixWorld.elements;
+          const right: [number, number, number] = [m[0], m[1], m[2]];
+          const up: [number, number, number] = [m[4], m[5], m[6]];
+          const dist = camera.position.distanceTo(controls.target);
+          const delta = computeScreenSpacePanDelta(
+            dx,
+            dy,
+            right,
+            up,
+            dist,
+            camera.fov,
+            Math.max(container.clientHeight, 1)
+          );
+          camera.position.x += delta[0];
+          camera.position.y += delta[1];
+          camera.position.z += delta[2];
+          controls.target.x += delta[0];
+          controls.target.y += delta[1];
+          controls.target.z += delta[2];
+          camera.lookAt(controls.target);
+        }
+        return;
+      }
+
       if (isPointerDragging) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -867,16 +1155,54 @@ export function PacketLifecycle3D({
     const onPointerDown = (e: PointerEvent) => {
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
+      lastGlobeX = e.clientX;
+      lastGlobeY = e.clientY;
       isPointerDragging = true;
       cameraTransitioningRef.current = false;
       if (e.button === 1) {
         e.preventDefault();
       }
+      if (activeSpaceRef.current === null) {
+        if (e.button === 1 || e.button === 2) {
+          globeDragMode = 'tumble';
+        } else if (e.button === 0) {
+          globeDragMode = e.pointerType === 'touch' ? 'tumble' : 'pan';
+        }
+        activeGlobePointerId = e.pointerId;
+        try {
+          renderer.domElement.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
       renderer.domElement.style.cursor = 'grabbing';
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (activeSpaceRef.current !== null) return;
+      e.preventDefault();
+      cameraTransitioningRef.current = false;
+      const ox = camera.position.x - controls.target.x;
+      const oy = camera.position.y - controls.target.y;
+      const oz = camera.position.z - controls.target.z;
+      const curDist = Math.max(1e-3, Math.hypot(ox, oy, oz));
+      const scale = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * 0.0014);
+      const nextDist = Math.min(controls.maxDistance, Math.max(controls.minDistance, curDist * scale));
+      const ratio = nextDist / curDist;
+      camera.position.set(
+        controls.target.x + ox * ratio,
+        controls.target.y + oy * ratio,
+        controls.target.z + oz * ratio
+      );
+      camera.lookAt(controls.target);
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
     const onMouseDown = (e: MouseEvent) => {
-      // Prevent browser native middle-click auto-scroll cursor so middle-drag pans smoothly
+      // Prevent browser native middle-click auto-scroll cursor so middle-drag rotates smoothly
       if (e.button === 1) {
         e.preventDefault();
       }
@@ -890,8 +1216,19 @@ export function PacketLifecycle3D({
 
     const onPointerUp = (e: PointerEvent) => {
       isPointerDragging = false;
+      globeDragMode = 'none';
+      if (activeGlobePointerId !== null) {
+        try {
+          if (renderer.domElement.hasPointerCapture?.(activeGlobePointerId)) {
+            renderer.domElement.releasePointerCapture(activeGlobePointerId);
+          }
+        } catch {
+          // Ignore
+        }
+        activeGlobePointerId = null;
+      }
       renderer.domElement.style.cursor = 'grab';
-      // Only primary left-click opens buildings/devices; middle-click pan never triggers selection
+      // Only primary left-click opens buildings/devices; middle/right drag never triggers selection
       if (e.button !== 0) return;
       if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 6) return;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -916,6 +1253,8 @@ export function PacketLifecycle3D({
 
     const onPointerCancel = () => {
       isPointerDragging = false;
+      globeDragMode = 'none';
+      activeGlobePointerId = null;
       renderer.domElement.style.cursor = 'grab';
     };
 
@@ -923,6 +1262,8 @@ export function PacketLifecycle3D({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     renderer.domElement.addEventListener('mousedown', onMouseDown);
     renderer.domElement.addEventListener('auxclick', onAuxClick);
 
@@ -1045,7 +1386,7 @@ export function PacketLifecycle3D({
         if (curSpaceId === null) {
           // LEVEL 1: Packet hovers over buildings & arcs across Earth Globe
           pRig.group.visible = true;
-          pRig.group.scale.setScalar(0.86);
+          pRig.group.scale.setScalar(0.54);
 
           const spA = getDeviceSpaceId(curStage.deviceId);
           const spB = getDeviceSpaceId(nextStage.deviceId);
@@ -1168,17 +1509,36 @@ export function PacketLifecycle3D({
       }
 
       if (cameraTransitioningRef.current) {
-        camera.position.lerp(cameraGoalPosRef.current, Math.min(1, dt * 5.2));
-        controls.target.lerp(cameraGoalTargetRef.current, Math.min(1, dt * 5.2));
+        const lerpAlpha = Math.min(1, dt * 5.2);
+        camera.position.lerp(cameraGoalPosRef.current, lerpAlpha);
+        controls.target.lerp(cameraGoalTargetRef.current, lerpAlpha);
+        camera.up.lerp(cameraGoalUpRef.current, lerpAlpha);
+        if (camera.up.lengthSq() < 1e-4) {
+          camera.up.set(0, 1, 0);
+        } else {
+          camera.up.normalize();
+        }
         if (
           camera.position.distanceTo(cameraGoalPosRef.current) < 0.08 &&
-          controls.target.distanceTo(cameraGoalTargetRef.current) < 0.08
+          controls.target.distanceTo(cameraGoalTargetRef.current) < 0.08 &&
+          camera.up.distanceTo(cameraGoalUpRef.current) < 0.02
         ) {
+          camera.up.copy(cameraGoalUpRef.current);
           cameraTransitioningRef.current = false;
         }
       }
 
-      controls.update();
+      if (curSpaceId !== null) {
+        controls.update();
+      } else {
+        camera.lookAt(controls.target);
+      }
+      gizmoRef.current?.syncCameraQuaternion(
+        camera.quaternion.x,
+        camera.quaternion.y,
+        camera.quaternion.z,
+        camera.quaternion.w
+      );
       renderer.render(scene, camera);
       scheduleNext();
     };
@@ -1198,6 +1558,8 @@ export function PacketLifecycle3D({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+      renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       renderer.domElement.removeEventListener('auxclick', onAuxClick);
       if (interiorRoomDisposeRef.current) {
@@ -1250,9 +1612,9 @@ export function PacketLifecycle3D({
 
     const spaceLinks = getInterSpaceLinks(topology.cables, plan.activeLinks);
     for (const link of spaceLinks) {
-      const pA = getSpaceGlobeWorldPos(link.fromSpace, 0.55);
-      const pB = getSpaceGlobeWorldPos(link.toSpace, 0.55);
-      const arcLift = link.medium === 'submarine' ? 2.85 : 1.05;
+      const pA = getSpaceGlobeWorldPos(link.fromSpace, 0.24);
+      const pB = getSpaceGlobeWorldPos(link.toSpace, 0.24);
+      const arcLift = link.medium === 'submarine' ? 2.45 : 0.72;
       const samples = link.medium === 'submarine' ? 36 : 22;
 
       const pts: THREE.Vector3[] = [];
@@ -1266,11 +1628,11 @@ export function PacketLifecycle3D({
       const baseColor = link.activeTone ? toneToHex(link.activeTone) : MEDIUM_COLORS[link.medium];
       const radius = isActive
         ? link.medium === 'submarine'
-          ? 0.1
-          : 0.072
+          ? 0.078
+          : 0.056
         : link.medium === 'submarine'
-          ? 0.056
-          : 0.044;
+          ? 0.044
+          : 0.034;
 
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, samples, radius, 8, false),
@@ -1306,7 +1668,9 @@ export function PacketLifecycle3D({
     interiorRoot.visible = inRoom;
 
     if (controls) {
+      controls.enabled = inRoom;
       if (inRoom) {
+        if (cameraRef.current) cameraRef.current.up.set(0, 1, 0);
         controls.minPolarAngle = 0.14;
         controls.maxPolarAngle = Math.PI * 0.46;
         controls.minDistance = 4.2;
@@ -1466,31 +1830,36 @@ export function PacketLifecycle3D({
 
   return (
     <section className="flex flex-col bg-[#F5F7FA] lg:h-[calc(100vh-49px)] lg:overflow-hidden">
-      {/* Row 1: Compact Single-Line Workbench Command Strip */}
+      {/* Row 1: Compact Single-Line Workbench Command Strip (7 Progressive Core Scenarios) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5 sm:px-5">
-        {/* Scenario Presets (Quiet Segmented Bar) */}
+        {/* Scenario Presets (7 Progressive Learning Tracks — Fits Cleanly on 1 Row) */}
         <div
           className="flex max-w-full items-center gap-0.5 overflow-x-auto"
           role="tablist"
-          aria-label="预设网络链路场景"
+          aria-label="核心网络链路场景"
         >
-          {(Object.keys(SCENARIOS_3D) as Scenario3DId[]).map((id) => {
-            const meta = SCENARIOS_3D[id];
-            const active = scenarioId === id;
+          {GOLDEN_SCENARIO_GROUPS.map((group) => {
+            const active =
+              group.defaultScenario === scenarioId ||
+              Boolean(group.subScenarios?.some((sub) => sub.id === scenarioId));
             return (
               <button
-                key={id}
+                key={group.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => handleSelectScenario(id)}
+                onClick={() => {
+                  if (!active) {
+                    handleSelectScenario(group.defaultScenario);
+                  }
+                }}
                 className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs transition-colors ${
                   active
                     ? 'bg-slate-900 font-medium text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                {meta.shortName}
+                {group.label}
               </button>
             );
           })}
@@ -1595,6 +1964,118 @@ export function PacketLifecycle3D({
           )}
         </div>
       </div>
+
+      {/* Contextual Sub-Scenario & Overlay Lab Strip */}
+      {(() => {
+        const activeGroup = findScenarioGroup(scenarioId);
+        const hasSubs = Boolean(activeGroup.subScenarios && activeGroup.subScenarios.length > 1);
+        const isOverlayLab =
+          scenarioId === 'multi_overlay_all_on' ||
+          scenarioId === 'tailscale_mesh_p2p' ||
+          scenarioId === 'ngrok_reverse_tunnel';
+        if (!hasSubs && !isOverlayLab) return null;
+
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs sm:px-5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {hasSubs && activeGroup.subScenarios ? (
+                <>
+                  <span className="text-[11px] font-medium text-slate-500">对比切换:</span>
+                  {activeGroup.subScenarios.map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => handleSelectScenario(sub.id)}
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                        scenarioId === sub.id
+                          ? 'bg-sky-600 text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </>
+              ) : scenarioId === 'multi_overlay_all_on' ? (
+                <>
+                  <span className="text-[11px] font-medium text-slate-500">同时全开目标:</span>
+                  {(
+                    [
+                      { id: 'lan-nas', label: '内网 NAS (/24)' },
+                      { id: 'tailscale', label: 'Tailscale (/10)' },
+                      { id: 'public-gemini', label: '公网 Gemini (/1)' },
+                      { id: 'ngrok', label: 'ngrok 回流 (L7)' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setMultiOverlayTarget(item.id);
+                        setStageIndex(0);
+                        packetProgressRef.current = 0;
+                      }}
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                        multiOverlayTarget === item.id
+                          ? 'bg-sky-600 text-white'
+                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-600">
+                  Tailscale (tailscale0 · 100.64.0.0/10) 穿透与共存实验
+                </span>
+              )}
+            </div>
+
+            {isOverlayLab && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(scenarioId === 'tailscale_mesh_p2p' ||
+                  (scenarioId === 'multi_overlay_all_on' && multiOverlayTarget === 'tailscale')) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTailscaleDerpFallback((v) => !v);
+                      setStageIndex(0);
+                      packetProgressRef.current = 0;
+                    }}
+                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      tailscaleDerpFallback
+                        ? 'border-violet-300 bg-violet-50 text-violet-900'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    {tailscaleDerpFallback ? 'NAT: 对称型 → DERP 中继' : 'NAT: STUN P2P 打洞直连'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClashBypassOverlays((v) => !v);
+                    if (!tunEnabled) setTunEnabled(true);
+                    setStageIndex(0);
+                    packetProgressRef.current = 0;
+                  }}
+                  className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    clashBypassOverlays
+                      ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      : 'border-rose-300 bg-rose-50 font-semibold text-rose-800'
+                  }`}
+                >
+                  {clashBypassOverlays
+                    ? 'Clash 策略: 放行叠加层 (推荐)'
+                    : '⚠️ Clash 误劫持冲突 (二次套娃)'}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Row 2: Quiet 1-Line Live Spatial Telemetry Strip (Zero Cards, Zero Pills) */}
       <div className="grid grid-cols-1 divide-y divide-slate-200 border-b border-slate-200 bg-[#FAFBFD] text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -1729,11 +2210,21 @@ export function PacketLifecycle3D({
             )}
           </div>
 
+          {/* Blender-Style Top-Right XYZ Orientation Gizmo & Hold-to-Pan / Zoom / Reset Controls */}
+          <ViewportGizmo
+            ref={gizmoRef}
+            onSnapAxis={handleGizmoSnapAxis}
+            onOrbitDrag={handleGizmoOrbitDrag}
+            onPanDrag={handleGizmoPanDrag}
+            onZoomDrag={handleGizmoZoomDrag}
+            onResetView={handleGizmoResetView}
+          />
+
           {/* Subtle Non-Obtrusive Spatial Hint in Bottom-Left */}
           <div className="pointer-events-none absolute bottom-2.5 left-3 hidden text-[11px] text-slate-500 sm:block">
             {activeSpaceId
-              ? '左键按住旋转 · 中键按住拖动画面 · 滚轮缩放 · 点击设备展开 · Esc 返回'
-              : '左键按住旋转 · 中键按住拖动画面 · 滚轮缩放 · 点击建筑进入房间/楼道'}
+              ? '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击设备展开 · Esc 返回'
+              : '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击建筑进入房间/楼道'}
           </div>
         </div>
 
@@ -2055,6 +2546,16 @@ export function PacketLifecycle3D({
                   const next = !cdnCacheHit;
                   setCdnCacheHit(next);
                   handleUpdateDeviceConfig('cdn-edge', { cdnCacheHit: next });
+                }}
+                tailscaleEnabled={tailscaleEnabled}
+                onToggleTailscale={() => {
+                  setTailscaleEnabled((v) => !v);
+                  setStageIndex(0);
+                }}
+                clashBypassOverlays={clashBypassOverlays}
+                onToggleClashBypass={() => {
+                  setClashBypassOverlays((v) => !v);
+                  setStageIndex(0);
                 }}
                 clashRules={clashRules}
                 onChangeRuleAction={handleChangeRuleAction}

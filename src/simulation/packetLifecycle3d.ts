@@ -27,6 +27,9 @@ import type { ClashConfig, DualNicConfig } from './types';
 
 export type Scenario3DId =
   | 'jp_us_gemini_tun'
+  | 'multi_overlay_all_on'
+  | 'tailscale_mesh_p2p'
+  | 'ngrok_reverse_tunnel'
   | 'ipv6_direct_global'
   | 'nat_cgnat_pat'
   | 'nat_traversal_frp'
@@ -35,9 +38,18 @@ export type Scenario3DId =
   | 'dns_query_flow'
   | 'clash_bili_direct';
 
+export type MultiOverlayTarget = 'lan-nas' | 'tailscale' | 'public-gemini' | 'ngrok';
+
 export type Layer3DId = 'L7' | 'L4' | 'L3' | 'L2' | 'L1';
 
-export type PcSoftwareId = 'antigravity' | 'chrome' | 'clash' | 'clash-tun' | 'os-kernel';
+export type PcSoftwareId =
+  | 'antigravity'
+  | 'chrome'
+  | 'clash'
+  | 'ngrok'
+  | 'clash-tun'
+  | 'tailscale-nic'
+  | 'os-kernel';
 
 export interface PcSoftwareModuleSpec {
   id: PcSoftwareId;
@@ -52,8 +64,8 @@ export interface PcSoftwareModuleSpec {
 
 /**
  * Visible 3D Software Processes running physically INSIDE the Workstation PC (`pc-host`):
- *  - L7 Deck: Antigravity (AI IDE), Chrome (Browser), Clash (Proxy Core)
- *  - L3 Deck: OS Routing Table, Clash TUN Virtual NIC (`utun`)
+ *  - L7 Deck: Antigravity (AI IDE), Chrome (Browser), Clash (Proxy Core), ngrok (Reverse Tunnel Agent)
+ *  - L3 Deck: OS Routing Table, Clash TUN Virtual NIC (`utun99`), Tailscale WireGuard NIC (`tailscale0`)
  */
 export const PC_SOFTWARE_MODULES: Record<PcSoftwareId, PcSoftwareModuleSpec> = {
   antigravity: {
@@ -72,7 +84,7 @@ export const PC_SOFTWARE_MODULES: Record<PcSoftwareId, PcSoftwareModuleSpec> = {
     subtitle: '浏览器',
     layer: 'L7',
     localX: 0.0,
-    localZ: -0.35,
+    localZ: -0.45,
     accentHex: '#38bdf8',
     accentNum: 0x38bdf8,
   },
@@ -86,25 +98,45 @@ export const PC_SOFTWARE_MODULES: Record<PcSoftwareId, PcSoftwareModuleSpec> = {
     accentHex: '#a855f7',
     accentNum: 0xa855f7,
   },
+  ngrok: {
+    id: 'ngrok',
+    label: 'ngrok',
+    subtitle: '反向 TLS 隧道',
+    layer: 'L7',
+    localX: 0.0,
+    localZ: 0.56,
+    accentHex: '#f59e0b',
+    accentNum: 0xf59e0b,
+  },
   'os-kernel': {
     id: 'os-kernel',
     label: 'OS 路由表',
     subtitle: '内核 LPM',
     layer: 'L3',
-    localX: -0.78,
-    localZ: 0.05,
+    localX: -0.86,
+    localZ: 0.14,
     accentHex: '#38bdf8',
     accentNum: 0x38bdf8,
   },
   'clash-tun': {
     id: 'clash-tun',
     label: 'Clash TUN',
-    subtitle: '虚拟网卡 utun',
+    subtitle: 'utun99 · 0/1',
     layer: 'L3',
-    localX: 0.82,
-    localZ: 0.1,
+    localX: 0.86,
+    localZ: 0.14,
     accentHex: '#c084fc',
     accentNum: 0xc084fc,
+  },
+  'tailscale-nic': {
+    id: 'tailscale-nic',
+    label: 'Tailscale',
+    subtitle: 'tailscale0 · WG',
+    layer: 'L3',
+    localX: 0.0,
+    localZ: -0.5,
+    accentHex: '#14b8a6',
+    accentNum: 0x14b8a6,
   },
 };
 
@@ -244,6 +276,12 @@ export interface LifecycleSandboxContext {
   cdnCacheHit?: boolean;
   tunEnabled?: boolean;
   fakeIpEnabled?: boolean;
+  /** When true, Tailscale encounters Symmetric NAT and falls back to DERP HTTPS/443 relay instead of STUN P2P */
+  tailscaleDerpFallback?: boolean;
+  /** When true (recommended), Clash bypasses Tailscale 100.64.0.0/10 & ngrok control traffic; when false, demonstrates TUN double-encapsulation conflict */
+  clashBypassOverlays?: boolean;
+  /** Destination target selector for the All-On Multi-Overlay Conflict Lab */
+  multiOverlayTarget?: MultiOverlayTarget;
 }
 
 export interface Lifecycle3DPlan {
@@ -891,6 +929,72 @@ export const SCENARIOS_3D: Record<Scenario3DId, Scenario3DMeta> = {
       dstPort: 443,
       tcpFlags: { syn: false, ack: true, psh: true, fin: false, rst: false },
       domain: 'gemini.google.com',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
+  multi_overlay_all_on: {
+    id: 'multi_overlay_all_on',
+    name: '全开叠加栈：双网卡 + Clash TUN + Tailscale + ngrok 路由仲裁与冲突演示',
+    shortName: '全开冲突演示',
+    subtitle:
+      '一台电脑同时开双网卡 + Clash TUN (/1) + Tailscale (/10) + ngrok，用内核 LPM (/24 > /10 > /1 > /0) 逐跳看清各自走向与 Clash 误劫持冲突',
+    mode: 'clash',
+    defaultIntervention: {
+      sourceApp: 'antigravity',
+      srcIp: '100.64.88.10',
+      dstIp: '100.64.88.20',
+      ttl: 64,
+      protocol: 'UDP',
+      srcPort: 41641,
+      dstPort: 41641,
+      tcpFlags: { syn: false, ack: false, psh: false, fin: false, rst: false },
+      domain: 'us-gpu-box.tail-net.ts.net',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
+  tailscale_mesh_p2p: {
+    id: 'tailscale_mesh_p2p',
+    name: 'Tailscale 组网 (tailscale0 · WireGuard UDP 41641 · STUN P2P / DERP 中继)',
+    shortName: 'Tailscale 组网',
+    subtitle:
+      '虚拟网卡 tailscale0 (100.64.88.10 → 100.64.88.20) 优先于 Clash /1，WireGuard 加密封装 UDP 41641，支持切换 STUN 打洞直连 vs DERP 443 中继',
+    mode: 'dual-nic',
+    defaultIntervention: {
+      sourceApp: 'antigravity',
+      srcIp: '100.64.88.10',
+      dstIp: '100.64.88.20',
+      ttl: 64,
+      protocol: 'UDP',
+      srcPort: 41641,
+      dstPort: 41641,
+      tcpFlags: { syn: false, ack: false, psh: false, fin: false, rst: false },
+      domain: 'us-gpu-box.tail-net.ts.net',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
+  ngrok_reverse_tunnel: {
+    id: 'ngrok_reverse_tunnel',
+    name: 'ngrok 反向隧道 (本机 localhost:3000 暴露公网 HTTPS 域名)',
+    shortName: 'ngrok 反向隧道',
+    subtitle:
+      '本机 ngrok 进程主动发起 TLS 443 长连接穿透双层 NAT 至美西边缘 → 外部请求 demo-app.ngrok-free.app 沿隧道反向 DNAT 回流至 localhost:3000',
+    mode: 'dual-nic',
+    defaultIntervention: {
+      sourceApp: 'chrome',
+      srcIp: '192.168.1.105',
+      dstIp: '45.77.120.88',
+      ttl: 64,
+      protocol: 'TCP',
+      srcPort: 58320,
+      dstPort: 443,
+      tcpFlags: { syn: false, ack: true, psh: true, fin: false, rst: false },
+      domain: 'demo-app.ngrok-free.app',
       hasEthernetOverride: 'auto',
       corruptChecksum: false,
       socketBoundToPhysNic: false,
@@ -1908,6 +2012,530 @@ export function build3DPacketLifecycle(
     });
 
     return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  }
+
+  // ============================================================================
+  // SPECIALIZED SCENARIOS D / E / F:
+  //   - tailscale_mesh_p2p (Tailscale WireGuard tailscale0 · STUN P2P vs DERP)
+  //   - ngrok_reverse_tunnel (ngrok Outbound TLS 443 + Reverse DNAT -> localhost:3000)
+  //   - multi_overlay_all_on (Dual NIC + Clash TUN + Tailscale + ngrok ALL ON!)
+  // ============================================================================
+  const tailscaleDerpFallback = sandbox?.tailscaleDerpFallback ?? false;
+  const clashBypassOverlays = sandbox?.clashBypassOverlays ?? true;
+  const multiTarget: MultiOverlayTarget = sandbox?.multiOverlayTarget ?? 'tailscale';
+
+  const runTailscaleFlow = (isAllOnContext: boolean): Lifecycle3DPlan => {
+    const tsLocalIp = '100.64.88.10';
+    const tsPeerIp = '100.64.88.20';
+    const homeWanIp = '100.64.12.88';
+    const ispPubIp = '126.158.42.19';
+    const peerPubIp = '142.250.190.46';
+    const derpOrProxyIp = topology.deviceConfigs['proxy-server']?.ipAddress || '45.77.120.88';
+    const hijackedByClash = tunEnabled && !clashBypassOverlays;
+
+    const mkTs = (
+      srcIp: string,
+      dstIp: string,
+      protocol: 'TCP' | 'UDP',
+      srcPort: number,
+      dstPort: number,
+      ttlVal: number,
+      hasEth: boolean,
+      l7Type: PacketDraft['l7Type'] = 'PROXY_ENCRYPTED'
+    ) =>
+      encodePacketFrame(
+        makeDraft(intervention, {
+          ipVersion: 4,
+          hasEthernet: hasEth,
+          srcIp,
+          dstIp,
+          protocol,
+          srcPort,
+          dstPort,
+          ttl: ttlVal,
+          domain: 'us-gpu-box.tail-net.ts.net',
+          l7Type,
+          socketBoundToPhysNic: clashBypassOverlays,
+        })
+      );
+
+    pushStage({
+      id: 'ts-pc-l7',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L7',
+      activeSoftware: intervention.sourceApp,
+      phaseLabel: `${sourceLabel} · L7 访问 Tailscale 组网设备`,
+      title: `应用访问 MagicDNS「us-gpu-box.tail-net.ts.net」→ 解析为内网组网 IP ${tsPeerIp}`,
+      detail: isAllOnContext
+        ? `【全开叠加栈】本机同时开启双网卡、Clash TUN (0/1)、Tailscale (100.64/10) 和 ngrok！应用通过 MagicDNS 拿到对端 Tailscale 虚拟地址 ${tsPeerIp}，即将交给 OS 路由表做最长前缀匹配 (LPM)。`
+        : `Tailscale MagicDNS 为远端美西主机返回固定的虚拟组网地址 ${tsPeerIp}（属于 RFC 6598 100.64.0.0/10 网段），应用层只需像访问局域网机器一样直连它！`,
+      whereNow: `${sourceLabel} · L7 应用层 → ${intervention.sourceApp === 'antigravity' ? 'Antigravity' : 'Chrome'}`,
+      operator: 'Tailscale MagicDNS (100.100.100.100) + 应用进程',
+      nextDestination: `交给本机 L3 OS 路由表仲裁（比对 /24、/10、/1、/0 前缀长度）`,
+      encapsulationAction: `生成组网内层载荷 [ → ${tsPeerIp}:22/443 ]`,
+      shells: { l7: true, l4: true, l3: false, l2: false },
+      frame: mkTs(tsLocalIp, tsPeerIp, 'TCP', 54120, 443, 64, false, 'TLS_CLIENT_HELLO'),
+      tone: 'emerald',
+    });
+
+    pushStage({
+      id: 'ts-pc-l3-lpm',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L3',
+      activeSoftware: 'tailscale-nic',
+      phaseLabel: `${sourceLabel} · L3 最长前缀仲裁 (/10 胜过 Clash /1) → tailscale0`,
+      title: `OS 路由表 LPM：100.64.0.0/10 (tailscale0) 精准战胜 Clash 0.0.0.0/1！`,
+      detail: `关键原理：即使同时开着 Clash TUN（注入了 0.0.0.0/1 与 128.0.0.0/1），但 ${tsPeerIp} 命中 Tailscale 写入的 100.64.0.0/10 路由，由于 /10 > /1 > /0，操作系统把内层裸包交给虚拟网卡 tailscale0，由 WireGuard 用 ChaCha20-Poly1305 端到端加密，并套上外层 ${tailscaleDerpFallback ? 'TLS/TCP 443 (DERP)' : 'UDP 41641 (STUN P2P)'}！`,
+      whereNow: `${sourceLabel} · L3 网络层 → Tailscale 虚拟网卡 (tailscale0)`,
+      operator: 'OS 路由表 LPM (/10 > /1) + WireGuard 加密封包',
+      nextDestination: hijackedByClash
+        ? '⚠️ 警告：Clash 未配置放行规则，外层 WireGuard 包即将被 Clash TUN 误劫持！'
+        : tailscaleDerpFallback
+          ? `外层套上 HTTPS/443 准备经 DERP 中继节点 (${derpOrProxyIp}) 转发`
+          : `外层套上 UDP 41641 经 Wi-Fi 物理网卡直连对端公网打洞端口`,
+      encapsulationAction: 'tailscale0 (/10 胜出) · WireGuard 外层加密',
+      shells: { l7: true, l4: true, l3: true, l2: false },
+      frame: mkTs(
+        tsLocalIp,
+        tsPeerIp,
+        tailscaleDerpFallback ? 'TCP' : 'UDP',
+        41641,
+        tailscaleDerpFallback ? 443 : 41641,
+        64,
+        false
+      ),
+      tone: 'teal',
+    });
+
+    if (hijackedByClash) {
+      pushStage({
+        id: 'ts-clash-conflict',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L7',
+        activeSoftware: 'clash',
+        phaseLabel: `⚠️ 叠加冲突！Clash TUN 误劫持 Tailscale 外层隧道`,
+        title: `真实踩坑现场：Clash 0.0.0.0/1 吞掉了 Tailscale 外层包 → 双重加密 + P2P 打洞失效！`,
+        detail: `为什么同时开 Clash 和 Tailscale 会变慢甚至连不上？虽然内层 100.64/10 进了 tailscale0，但 Tailscale 打包出的外层 UDP 41641 / 控制面流量目标是公网 IP，若未在 Clash 配置 route-exclude / IP-CIDR,100.64.0.0/10,DIRECT / fake-ip-filter: '*.ts.net'，外层包会落入 Clash TUN 0/1，被 Clash 二次加密塞进美国代理节点，导致 STUN 探测出的外网端口全乱、P2P 彻底失效、延迟翻倍！`,
+        whereNow: `${sourceLabel} · L7 Clash 核心 (⚠️ 误劫持外层 WireGuard 隧道)`,
+        operator: 'Clash TUN 0/1 抢占外层流 → 二次 AEAD 嵌套封装',
+        nextDestination: `被迫绕道美国代理节点 (${derpOrProxyIp}:443) 转发（延迟飙升且丢掉 P2P）`,
+        encapsulationAction: '⚠️ Clash 误劫持 · 双重隧道嵌套 (建议开启放行)',
+        shells: { l7: true, l4: true, l3: true, l2: false },
+        frame: mkTs(pcLanIp, derpOrProxyIp, 'TCP', 55910, 443, 64, false),
+        tone: 'amber',
+      });
+    }
+
+    const outerDstIp = hijackedByClash || tailscaleDerpFallback ? derpOrProxyIp : peerPubIp;
+    const outerProto: 'TCP' | 'UDP' = hijackedByClash || tailscaleDerpFallback ? 'TCP' : 'UDP';
+    const outerDstPort = hijackedByClash || tailscaleDerpFallback ? 443 : 41641;
+    const outerSrcPort = hijackedByClash ? 55910 : 41641;
+
+    pushStage({
+      id: 'ts-pc-l2',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L2',
+      phaseLabel: `${sourceLabel} · L2 物理网卡发出外层加密包`,
+      title: hijackedByClash
+        ? `双重加密外层包经 Wi-Fi 发往代理节点 ${outerDstIp}:443`
+        : tailscaleDerpFallback
+          ? `对称 NAT 无法 P2P 打洞 → 降级发往 Tailscale DERP 中继 ${outerDstIp}:443`
+          : `STUN 协调双方互发 UDP 41641 → 经 Wi-Fi 直连对端公网 ${outerDstIp}:41641`,
+      detail: hijackedByClash
+        ? 'Clash 防环路 Socket 把二次加密后的包经物理网卡发往主路由器，原本可直连的 WireGuard UDP 被迫走 TCP 代理绕路。'
+        : '外层封装好真实源 IP 与以太网帧头，准备穿过家庭 NAT 与运营商 CGNAT。',
+      whereNow: `${sourceLabel} · L2 Wi-Fi 6E 物理网卡`,
+      operator: hijackedByClash ? 'Clash 防环路出站驱动' : 'Tailscale WireGuard 外层 Socket + 物理网卡',
+      nextDestination: '经家庭主路由器（触发 NAT #1）与 NTT CGNAT（触发 NAT #2）出网',
+      encapsulationAction: `封装外层 [ ${outerProto} :${outerSrcPort}→:${outerDstPort} ]`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkTs(pcLanIp, outerDstIp, outerProto, outerSrcPort, outerDstPort, 64, true),
+      tone: hijackedByClash ? 'amber' : 'teal',
+    });
+
+    pushStage({
+      id: 'ts-home-router',
+      deviceId: 'home-router',
+      activeLayer: 'L3',
+      phaseLabel: '家庭主路由 · NAT #1 映射外层端口',
+      title: `主路由 SNAT：${pcLanIp}:${outerSrcPort} → ${homeWanIp}:${outerSrcPort} (TTL 64→63)`,
+      detail:
+        !hijackedByClash && !tailscaleDerpFallback
+          ? 'STUN P2P 打洞关键：主路由看到本机主动发出 UDP 41641，在 Conntrack 表中“打出一个洞”，允许对端回发到此端口的 WireGuard 密文直接穿透进屋！'
+          : '家庭主路由执行常规 SNAT 与 TTL-1，并记录 Conntrack 出站状态。',
+      whereNow: '东京家庭主路由 (OpenWrt) · L3 NAT/Conntrack',
+      operator: !hijackedByClash && !tailscaleDerpFallback ? 'UDP Hole Punching 状态打洞 + SNAT' : 'OpenWrt L3 SNAT',
+      nextDestination: '经光猫送往东京 NTT 运营商 CGNAT 网关',
+      encapsulationAction: !hijackedByClash && !tailscaleDerpFallback ? 'NAT #1 打出 UDP 洞 · TTL 64→63' : 'NAT #1 SNAT · TTL 64→63',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkTs(homeWanIp, outerDstIp, outerProto, outerSrcPort, outerDstPort, 63, true),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'ts-isp-cgnat',
+      deviceId: 'isp-gateway',
+      activeLayer: 'L3',
+      phaseLabel: '东京 NTT CGNAT · NAT #2 出口',
+      title: tailscaleDerpFallback
+        ? `检测到运营商 Symmetric 对称型 NAT（每次换随机端口）→ P2P 失败，已自动降级 DERP！`
+        : `NTT CGNAT 转换至共享公网 ${ispPubIp}:${outerSrcPort} · 放行跨洋出站 (TTL 63→62)`,
+      detail: tailscaleDerpFallback
+        ? '对称型 NAT 会按不同目标 IP 分配完全不同的源端口，STUN 测出的端口对远端 Peer 无效！Tailscale 控制面立刻无缝切换到 HTTPS/443 DERP 中继，保证 100% 连通且全程仍是 WireGuard 端到端加密。'
+        : '由于双方 NAT 端口映射可预测，Tailscale 协调服务器（Control Plane）已交换双方外网端口，两头同时发包完成 P2P 打洞！',
+      whereNow: '东京 NTT 汇聚网关 (CGNAT) · L3',
+      operator: tailscaleDerpFallback ? 'Symmetric NAT 阻断 P2P → 改走 DERP TCP/443' : 'CGNAT 出站打洞成功',
+      nextDestination: '经千叶海缆与洛杉矶 IXP 跨越太平洋',
+      encapsulationAction: tailscaleDerpFallback ? '对称 NAT · 降级 DERP 443' : `CGNAT → ${ispPubIp} · TTL 63→62`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkTs(ispPubIp, outerDstIp, outerProto, outerSrcPort, outerDstPort, 62, true),
+      tone: tailscaleDerpFallback ? 'rose' : 'sky',
+    });
+
+    pushStage({
+      id: 'ts-jp-cable',
+      deviceId: 'jp-ixp',
+      activeLayer: 'L3',
+      phaseLabel: '千叶海缆登陆站 · 跨太平洋传输',
+      title: `外层加密包经 FASTER 海缆跨洋飞往美西 (TTL 62→61)`,
+      detail: '跨洋骨干只看到外层公网 IP 与密文载荷，完全看不到内层的 100.64.88.10 → 100.64.88.20 组网通信。',
+      whereNow: '千叶海缆出口 · L3 骨干路由',
+      operator: 'NTT Tier-1 跨太平洋海缆',
+      nextDestination: '抵达洛杉矶交换中心 (LA1)',
+      encapsulationAction: '跨洋海缆传输 · TTL 62→61',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkTs(ispPubIp, outerDstIp, outerProto, outerSrcPort, outerDstPort, 61, true),
+      tone: 'sky',
+    });
+
+    if (hijackedByClash || tailscaleDerpFallback) {
+      pushStage({
+        id: 'ts-proxy-or-derp',
+        deviceId: 'proxy-server',
+        activeLayer: 'L7',
+        phaseLabel: hijackedByClash
+          ? '⚠️ 美西 Clash 代理节点 · 解开外层 Clash 嵌套再转交 WireGuard'
+          : '美西 Tailscale DERP 中继节点 (:443) · 零知识盲转密文',
+        title: hijackedByClash
+          ? `Clash 代理拆掉多余的外层隧道，再把内层 WireGuard 密文转发给 ${peerPubIp}（白白绕路一圈！）`
+          : `DERP 中继只读节点公钥索引，不掌握私钥无法解密，直接盲转 WireGuard 密文至 ${peerPubIp}！`,
+        detail: hijackedByClash
+          ? '这就是“Clash 误劫持 Tailscale”的真实代价：数据包被加密两次、穿过代理 VPS 后延迟暴涨。只需在 Clash 中把 `100.64.0.0/10`、`*.ts.net` 和 Tailscale UDP 端口加入直连放行，即可瞬间恢复 P2P 直连！'
+          : 'Tailscale DERP（Designated Encrypted Relay for Packets）跑在标准 HTTPS 443 端口上，穿透企业防火墙率 100%，且因为内层仍是 WireGuard 端到端密文，连 DERP 服务器自己都看不见你的任何明文数据！',
+        whereNow: hijackedByClash ? '美西代理 VPS (45.77.120.88) · Clash 误绕路' : '美西 DERP 中继节点 (45.77.120.88:443)',
+        operator: hijackedByClash ? 'Clash 代理拆外层嵌套 → 二次转发' : 'Tailscale DERP HTTPS 中继引擎 (端到端零解密)',
+        nextDestination: `送往远端 Tailscale Peer (${tsPeerIp} / ${peerPubIp})`,
+        encapsulationAction: hijackedByClash ? '⚠️ Clash 绕路二次转发 (高延迟)' : 'DERP 中继盲转 WireGuard 密文',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: mkTs(derpOrProxyIp, peerPubIp, outerProto, 443, outerDstPort, 64, true),
+        tone: hijackedByClash ? 'amber' : 'violet',
+      });
+    } else {
+      pushStage({
+        id: 'ts-us-ixp-direct',
+        deviceId: 'us-ixp',
+        activeLayer: 'L3',
+        phaseLabel: '洛杉矶交换中心 · P2P 直连无需中转！',
+        title: `STUN P2P 打洞直连生效！彻底绕开代理/DERP 中转站，直奔目标主机 (TTL 61→60)`,
+        detail: '对比 FRP 或 DERP 中转：STUN 打洞成功后，双方直接走最短公网路径互通 WireGuard UDP 41641，不花一分钱中转服务器带宽且延迟最低！',
+        whereNow: '洛杉矶核心交换中心 (LA1) · L3 直连路径',
+        operator: '美西 IXP 骨干路由 (零中转 P2P 直达)',
+        nextDestination: `直达远端美西 Tailscale 节点 (${peerPubIp}:41641)`,
+        encapsulationAction: 'P2P 直连绕开中转 · TTL 61→60',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: mkTs(ispPubIp, peerPubIp, 'UDP', 41641, 41641, 60, true),
+        tone: 'emerald',
+      });
+    }
+
+    pushStage({
+      id: 'ts-peer-deliver',
+      deviceId: 'public-server',
+      activeLayer: 'L7',
+      phaseLabel: '远端 Tailscale 节点 · WireGuard 解密还原内层包',
+      title: `对端剥离外层并解密 WireGuard → 还原出「${tsLocalIp} → ${tsPeerIp}」交付本机服务！`,
+      detail: `远端主机的 tailscale0 网卡用私钥解开 WireGuard 密文，还原出干净的内层 IP 包（源 ${tsLocalIp} → 目 ${tsPeerIp}）交给 SSH/Web/AI 服务——无论中间经历了 P2P 直连还是 DERP 中继，应用层看到的永远是零延迟感的虚拟局域网！`,
+      whereNow: `美西远端 Tailscale 主机 (${tsPeerIp}) · L7 服务`,
+      operator: '远端 WireGuard 内核解密 + 业务服务',
+      nextDestination: hijackedByClash
+        ? '已抵达，但因 Clash 误劫持导致延迟翻倍（建议上方切回「Clash 放行叠加层」）'
+        : '端到端 WireGuard 加密组网送达！',
+      encapsulationAction: `WireGuard 解密交付 [ ${tsLocalIp} → ${tsPeerIp} ]`,
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkTs(tsLocalIp, tsPeerIp, 'TCP', 54120, 443, 64, false, 'TLS_CLIENT_HELLO'),
+      tone: hijackedByClash ? 'amber' : 'emerald',
+    });
+
+    return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  };
+
+  const runNgrokFlow = (isAllOnContext: boolean): Lifecycle3DPlan => {
+    const ngrokPort = 58320;
+    const homeWanIp = '100.64.12.88';
+    const homeWanPort = 42310;
+    const ispPubIp = '126.158.42.19';
+    const ispPubPort = 60422;
+    const ngrokEdgeIp = topology.deviceConfigs['proxy-server']?.ipAddress || '45.77.120.88';
+    const hijackedByClash = tunEnabled && !clashBypassOverlays;
+
+    const mkNg = (srcIp: string, dstIp: string, srcPort: number, dstPort: number, ttlVal: number, hasEth = true) =>
+      encodePacketFrame(
+        makeDraft(intervention, {
+          ipVersion: 4,
+          hasEthernet: hasEth,
+          srcIp,
+          dstIp,
+          protocol: 'TCP',
+          srcPort,
+          dstPort,
+          ttl: ttlVal,
+          domain: 'demo-app.ngrok-free.app',
+          l7Type: 'PROXY_ENCRYPTED',
+        })
+      );
+
+    pushStage({
+      id: 'ng-pc-daemon',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L7',
+      activeSoftware: 'ngrok',
+      phaseLabel: `阶段 1/2 主动建连 · ${sourceLabel} 运行 ngrok http 3000`,
+      title: `本机 ngrok 进程主动发起持久化 TLS 443 隧道连向美西 ngrok Edge (${ngrokEdgeIp}:443)`,
+      detail: isAllOnContext
+        ? `【全开叠加栈】与 Tailscale/Clash 不同，ngrok 不装虚拟网卡、不改 OS 路由表！它只是一个 L7 进程：主动出站连向 ngrok 云边缘 (${ngrokEdgeIp}:443)，把你电脑本地的 localhost:3000 映射成公网 HTTPS 域名 demo-app.ngrok-free.app。`
+        : `你在本地开发跑了 localhost:3000，但电脑藏在家庭 NAT + 运营商 CGNAT 后面。执行 \`ngrok http 3000\` 后，ngrok 客户端主动向公网边缘节点发起一条出站 TLS 443 长连接！`,
+      whereNow: `${sourceLabel} · L7 应用层 → ngrok 守护进程`,
+      operator: 'ngrok Agent (主动出站建立 TLS 443 反向控制隧道)',
+      nextDestination: hijackedByClash
+        ? '⚠️ 警告：Clash TUN 0/1 正在拦截 ngrok 的出站控制隧道！'
+        : '经本机默认物理网卡出站，在两级 NAT 中登记合法 Conntrack 隧道',
+      encapsulationAction: 'ngrok 主动建连 [ :58320 → Edge:443 ]',
+      shells: { l7: true, l4: true, l3: true, l2: !hijackedByClash },
+      frame: mkNg(pcLanIp, ngrokEdgeIp, ngrokPort, 443, 64, !hijackedByClash),
+      tone: 'amber',
+    });
+
+    if (hijackedByClash) {
+      pushStage({
+        id: 'ng-clash-hijack',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L7',
+        activeSoftware: 'clash',
+        phaseLabel: '⚠️ 叠加冲突！Clash TUN 劫持了 ngrok 控制隧道',
+        title: `ngrok 连往云边缘的 TLS 443 被 Clash 0/1 截获 → 套进代理再转一圈！`,
+        detail: `因为 ngrok 的控制连接走标准 TCP 443 公网流量，若未在 Clash 规则中加 \`DOMAIN-SUFFIX,ngrok.com,DIRECT\`，它会被 Clash TUN 吞掉再走代理节点出去（不仅延迟变高，而且一旦你切换 Clash 节点，ngrok 隧道就会瞬间断线重连！）。`,
+        whereNow: `${sourceLabel} · L7 Clash 核心 (⚠️ 误劫持 ngrok 隧道)`,
+        operator: 'Clash TUN 0/1 劫持 ngrok TLS 443 → 二次代理封装',
+        nextDestination: '套着 Clash 外壳经物理网卡发往主路由与美西边缘',
+        encapsulationAction: '⚠️ Clash 误劫持 ngrok · 切节点会断连',
+        shells: { l7: true, l4: true, l3: true, l2: false },
+        frame: mkNg(pcLanIp, ngrokEdgeIp, 59102, 443, 64, false),
+        tone: 'rose',
+      });
+    }
+
+    pushStage({
+      id: 'ng-out-router',
+      deviceId: 'home-router',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 1/2 出站 · 家庭路由登记 NAT 映射 #1',
+      title: `主路由 SNAT：[${pcLanIp}:${ngrokPort} ↔ ${homeWanIp}:${homeWanPort}] (TTL 64→63)`,
+      detail: '家庭路由放行 ngrok 主动发起的出站 TLS 443 连接，并在 Conntrack 状态表记下回程映射。',
+      whereNow: '东京家庭主路由 · L3 NAT 状态表 #1',
+      operator: 'OpenWrt Conntrack + SNAT/PAT',
+      nextDestination: '经光猫送往 NTT 运营商 CGNAT',
+      encapsulationAction: `NAT #1 建隧道映射 · TTL 64→63`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNg(homeWanIp, ngrokEdgeIp, homeWanPort, 443, 63, true),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'ng-out-isp',
+      deviceId: 'isp-gateway',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 1/2 出站 · NTT CGNAT 登记映射 #2',
+      title: `NTT CGNAT 放行出站：[${homeWanIp}:${homeWanPort} ↔ ${ispPubIp}:${ispPubPort}] (TTL 63→62)`,
+      detail: '运营商 CGNAT 记下外网共享端口映射，此时穿透双层 NAT 的双向 TLS 443 长连接正式建立完成！',
+      whereNow: '东京 NTT 汇聚网关 (CGNAT) · L3 状态表 #2',
+      operator: '运营商 CGNAT 状态映射表 #2',
+      nextDestination: '经千叶海缆抵达美西 ngrok Cloud Edge',
+      encapsulationAction: `CGNAT #2 建隧道映射 · TTL 63→62`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNg(ispPubIp, ngrokEdgeIp, ispPubPort, 443, 62, true),
+      tone: 'sky',
+    });
+
+    pushStage({
+      id: 'ng-edge-reverse',
+      deviceId: 'proxy-server',
+      activeLayer: 'L7',
+      phaseLabel: '阶段 2/2 反向回流 · ngrok Cloud Edge 终结外部 HTTPS',
+      title: `公网用户访问 https://demo-app.ngrok-free.app → ngrok Edge 终止 TLS 并沿隧道反向注入！`,
+      detail: `公网上的同事或 Webhook 访问你的 ngrok 域名，ngrok 云边缘自动完成 HTTPS 证书握手，通过 Host 头匹配到你东京电脑刚才建好的 TLS 隧道，将 HTTP 请求作为“合法回包”反向推送回 ${ispPubIp}:${ispPubPort}！`,
+      whereNow: `美西 ngrok Cloud Edge (${ngrokEdgeIp}:443) · L7 边缘路由`,
+      operator: 'ngrok 边缘 TLS 终结 + 多路复用反向推送',
+      nextDestination: `跨太平洋回流至东京 NTT CGNAT (${ispPubIp}:${ispPubPort})`,
+      encapsulationAction: 'ngrok Edge 终结 HTTPS → 反向推入隧道',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNg(ngrokEdgeIp, ispPubIp, 443, ispPubPort, 64, true),
+      tone: 'violet',
+    });
+
+    pushStage({
+      id: 'ng-in-isp-dnat',
+      deviceId: 'isp-gateway',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 2/2 反向穿透 · CGNAT 命中映射表 #2 执行 DNAT',
+      title: `NTT CGNAT 查表放行！目的 DNAT：${ispPubIp}:${ispPubPort} → ${homeWanIp}:${homeWanPort}`,
+      detail: 'CGNAT 识别这是刚才出站长连接的合法回包，直接执行 DNAT 放行入户！',
+      whereNow: '东京 NTT 汇聚网关 · L3 反向 DNAT #2',
+      operator: '运营商 CGNAT 反向状态表',
+      nextDestination: '经入户光纤送回家庭主路由',
+      encapsulationAction: `CGNAT 反向 DNAT → ${homeWanIp}:${homeWanPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNg(ngrokEdgeIp, homeWanIp, 443, homeWanPort, 62, true),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'ng-in-router-dnat',
+      deviceId: 'home-router',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 2/2 反向穿透 · 家庭主路由命中映射表 #1 执行 DNAT',
+      title: `家庭路由查表放行！目的 DNAT：${homeWanIp}:${homeWanPort} → ${pcLanIp}:${ngrokPort}`,
+      detail: '家庭路由同样命中 Conntrack 状态表，把外部请求送回书房电脑上的 ngrok 进程。',
+      whereNow: '东京家庭主路由 · L3 反向 DNAT #1',
+      operator: 'OpenWrt Conntrack 反向 DNAT',
+      nextDestination: `经 Wi-Fi/交换机交付给「${sourceLabel}」的 ngrok 进程`,
+      encapsulationAction: `家庭路由 DNAT → ${pcLanIp}:${ngrokPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNg(ngrokEdgeIp, pcLanIp, 443, ngrokPort, 61, true),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'ng-pc-localhost',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L7',
+      activeSoftware: 'ngrok',
+      phaseLabel: `穿透抵达 · ngrok 转发至本机 127.0.0.1:3000`,
+      title: `回流成功！ngrok 解开隧道把 HTTP 请求转给本机 localhost:3000 开发服务器！`,
+      detail: `本机 ngrok 进程拆出外部 HTTP 请求，通过环回口 (127.0.0.1:3000) 交给你的本地 Web/API 服务处理，再把响应沿同一条 TLS 隧道回传给公网访问者。无需公网 IP、无需配路由器、连 HTTPS 证书都自动搞定！`,
+      whereNow: `${sourceLabel} · L7 ngrok → 127.0.0.1:3000`,
+      operator: 'ngrok 本地反代 + Loopback (127.0.0.1:3000)',
+      nextDestination: hijackedByClash
+        ? '已抵达 localhost:3000，但控制隧道被 Clash 误劫持（建议上方开启「Clash 放行叠加层」）'
+        : '公网 HTTPS ⇄ 本地 localhost:3000 双向贯通！',
+      encapsulationAction: 'ngrok 交付本机 127.0.0.1:3000',
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkNg('127.0.0.1', '127.0.0.1', ngrokPort, 3000, 64, false),
+      tone: hijackedByClash ? 'amber' : 'emerald',
+    });
+
+    return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  };
+
+  if (scenarioId === 'tailscale_mesh_p2p') {
+    return runTailscaleFlow(false);
+  }
+
+  if (scenarioId === 'ngrok_reverse_tunnel') {
+    return runNgrokFlow(false);
+  }
+
+  if (scenarioId === 'multi_overlay_all_on') {
+    if (multiTarget === 'tailscale') {
+      return runTailscaleFlow(true);
+    }
+    if (multiTarget === 'ngrok') {
+      return runNgrokFlow(true);
+    }
+    if (multiTarget === 'lan-nas') {
+      // Fall through with LAN NAS target so user sees /24 beating /10, /1, and /0!
+      const lanFrame = encodePacketFrame(
+        makeDraft(intervention, {
+          hasEthernet: true,
+          srcMac: '00:e0:4c:50:10:00',
+          dstMac: '52:54:00:50:00:10',
+          srcIp: '192.168.50.100',
+          dstIp: '192.168.50.10',
+          protocol: 'TCP',
+          srcPort: 54102,
+          dstPort: 445,
+          domain: 'nas.home.lan',
+          l7Type: 'TLS_CLIENT_HELLO',
+        })
+      );
+      pushStage({
+        id: 'multi-lan-l3-lpm',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L3',
+        activeSoftware: 'os-kernel',
+        phaseLabel: '全开叠加栈 · OS 路由表四路 LPM 仲裁 (/24 绝对胜出!)',
+        title: `同时开着双网卡 + Clash(/1) + Tailscale(/10) + ngrok：访问 NAS 命中 192.168.50.0/24！`,
+        detail: `核心法则（最长前缀匹配 LPM）：系统路由表同时存在 en1(192.168.50.0/24)、tailscale0(100.64.0.0/10)、utun99 Clash(0.0.0.0/1 + 128.0.0.0/1) 和 en0 默认网关(0.0.0.0/0)。访问 192.168.50.10 时 /24 最精确，直接走有线网卡 en1，彻底绕开 Clash、Tailscale 与 ngrok！`,
+        whereNow: `${sourceLabel} · L3 OS 路由表 (/24 > /10 > /1 > /0)`,
+        operator: 'OS 内核 LPM 仲裁引擎 (命中 en1 /24)',
+        nextDestination: '直发本机千兆有线网卡 en1 → 弱电箱交换机（不走任何虚拟网卡）',
+        encapsulationAction: 'LPM 命中 /24 · 绕开 Clash/Tailscale',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: lanFrame,
+        tone: 'emerald',
+      });
+      pushStage({
+        id: 'multi-lan-switch',
+        deviceId: 'lan-switch',
+        activeLayer: 'L2',
+        phaseLabel: '弱电箱交换机 · 纯二层高速直达',
+        title: '有线千兆交换机纯 L2 查 MAC 表转发 · TTL 保持 64 不变',
+        detail: '纯净内网流量完全不经过 Wi-Fi、主路由、Clash TUN 或 Tailscale，实现千兆满速零延迟直达。',
+        whereNow: '弱电箱交换机 · L2 MAC 转发',
+        operator: '千兆交换机 CAM 表',
+        nextDestination: '直达家庭私有云 NAS (192.168.50.10:445)',
+        encapsulationAction: '纯内网二层直达 · TTL=64',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: lanFrame,
+        tone: 'teal',
+      });
+      pushStage({
+        id: 'multi-lan-nas',
+        deviceId: 'lan-nas',
+        activeLayer: 'L7',
+        phaseLabel: '家庭 NAS · 五层解封装交付',
+        title: '内网 NAS 收到来自 en1 (192.168.50.100) 的直连请求，三大叠加工具零干扰！',
+        detail: '只要双网卡内网口不填默认网关、OS 路由表保留 /24 直连路由，无论 Clash TUN、Tailscale 和 ngrok 全开与否，内网 NAS 访问永远稳如泰山。',
+        whereNow: '家庭私有云 NAS (192.168.50.10) · L7 SMB',
+        operator: 'NAS SMB 存储服务 (:445)',
+        nextDestination: '内网满速响应回传 en1',
+        encapsulationAction: '直达内网 NAS · 零代理干扰',
+        shells: { l7: true, l4: false, l3: false, l2: false },
+        frame: lanFrame,
+        tone: 'emerald',
+      });
+      return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+    }
+    // multiTarget === 'public-gemini': delegate cleanly to Gemini Clash TUN flow so LPM /1 vs /24 /10 /0 is crystal clear
+    const gemPlan = build3DPacketLifecycle(
+      'jp_us_gemini_tun',
+      {
+        ...SCENARIOS_3D.jp_us_gemini_tun.defaultIntervention,
+        sourceApp: intervention.sourceApp,
+      },
+      dualConfig,
+      clashConfig,
+      { ...sandbox, tunEnabled: true, fakeIpEnabled }
+    );
+    const l3Idx = gemPlan.stages.findIndex((s) => s.id === 'pc-l3-route');
+    if (l3Idx >= 0) {
+      gemPlan.stages[l3Idx] = {
+        ...gemPlan.stages[l3Idx],
+        phaseLabel: '全开叠加栈 · OS LPM (/24与/10均不匹配 → Clash /1 胜过默认 /0)',
+        detail:
+          '【全开叠加栈】系统路由表按最长前缀匹配排查：198.18.0.11 既不在 en1 (192.168.50/24)，也不在 tailscale0 (100.64/10)，因此精准命中 Clash TUN 的 128.0.0.0/1（/1 胜过 Wi-Fi 默认路由 /0），直接被 Clash 接管并经美西节点访问 Gemini！',
+      };
+    }
+    return { ...gemPlan, scenario, intervened };
   }
 
   // --- STAGE 1: PC L7 BIRTH (ANTIGRAVITY or CHROME) ---
@@ -3157,12 +3785,17 @@ export function getByteProvenanceList(
             '16 字节 (128-bit) 全球唯一公网单播地址：家庭设备直接可路由，彻底摆脱 IPv4 双层 NAT/CGNAT 束缚！';
           break;
         }
-        if (frame.draft.srcIp.startsWith('100.64.')) {
+        if (frame.draft.srcIp.startsWith('100.64.88.')) {
+          stampedBy = `Tailscale 虚拟网卡 tailscale0（WireGuard 组网固定 IP ${frame.draft.srcIp}）`;
+          stampBadge = 'Tailscale 组网 IP';
+          stampTone = 'teal';
+          changedAtThisHop = stageId === 'ts-pc-l3-lpm' || stageId === 'ts-peer-deliver';
+        } else if (frame.draft.srcIp.startsWith('100.64.')) {
           stampedBy = `家庭主路由第一层 NAT/PAT（已改写为运营商 CGNAT 私有地址 ${frame.draft.srcIp}）`;
           stampBadge = '一层 PAT → 100.64.x.x';
           stampTone = 'amber';
           changedAtThisHop = isRouter;
-        } else if (stageId.includes('cgnat-hop-isp') || stageId === 'frp-out-isp') {
+        } else if (stageId.includes('cgnat-hop-isp') || stageId === 'frp-out-isp' || stageId === 'ts-isp-cgnat' || stageId === 'ng-out-isp') {
           stampedBy = `NTT 运营商第二层 CGNAT（已将 100.64 再次转换为共享公网 IP ${frame.draft.srcIp}）`;
           stampBadge = '二层 CGNAT 改写';
           stampTone = 'rose';
@@ -3209,14 +3842,24 @@ export function getByteProvenanceList(
             '16 字节 (128-bit) IPv6 全网路由地址：沿途每台三层 IPv6 路由器按 128 位最长前缀匹配 (LPM) 查表直达目标！';
           break;
         }
-        if (stageId === 'frp-in-isp-dnat' || stageId === 'frp-in-router-dnat') {
+        if (
+          stageId === 'frp-in-isp-dnat' ||
+          stageId === 'frp-in-router-dnat' ||
+          stageId === 'ng-in-isp-dnat' ||
+          stageId === 'ng-in-router-dnat'
+        ) {
           stampedBy =
-            stageId === 'frp-in-isp-dnat'
+            stageId.includes('isp-dnat')
               ? `运营商 CGNAT 查反向状态表执行 DNAT（目的改为你家路由 WAN ${frame.draft.dstIp}）`
-              : `家庭主路由查 Conntrack 状态表执行 DNAT（目的还原为内网 NAS ${frame.draft.dstIp}）`;
+              : `家庭主路由查 Conntrack 状态表执行 DNAT（目的还原为内网主机 ${frame.draft.dstIp}）`;
           stampBadge = '反向穿透 DNAT 改写';
           stampTone = 'amber';
           changedAtThisHop = true;
+        } else if (frame.draft.dstIp.startsWith('100.64.88.')) {
+          stampedBy = `Tailscale MagicDNS 解析出的远端组网虚拟 IP (${frame.draft.dstIp} · 命中 /10 路由)`;
+          stampBadge = 'Tailscale 目标 IP';
+          stampTone = 'teal';
+          changedAtThisHop = stageId === 'ts-pc-l3-lpm';
         } else if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
           stampedBy = `美国代理节点本地无污染 DNS 解析（填入目标真实 IP ${frame.draft.dstIp}）`;
           stampBadge = '美代理填目标 IP';
