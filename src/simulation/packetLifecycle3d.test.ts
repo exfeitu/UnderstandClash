@@ -13,6 +13,20 @@ import {
   DEFAULT_PC_CLASH_RULES,
   executePcTerminalCommand,
 } from './networkSandbox';
+import {
+  BUILTIN_DEVICE_GEO,
+  getGlobeSurfaceFrame,
+  GLOBE_RADIUS,
+  sampleGlobeArcPoint,
+} from './globeMath';
+import {
+  getDeviceInteriorPos,
+  getDeviceSpaceId,
+  getDevicesInSpace,
+  getInterSpaceLinks,
+  getSpaceGlobeWorldPos,
+  GLOBE_SPACE_LIST,
+} from './globeSpaces';
 import type { ClashConfig, DualNicConfig } from './types';
 
 const DUAL_CFG: DualNicConfig = {
@@ -271,3 +285,189 @@ test('PC Network CLI commands (ping, traceroute, nslookup, curl, ipconfig, route
   const arp = executePcTerminalCommand('arp -a', ctx);
   assert.ok(arp.lines.some((l) => l.includes('192.168.1.1')));
 });
+
+test('3D Earth Globe coordinates sit strictly on sphere with non-overlapping devices and elevated Pacific arc', () => {
+  const entries = Object.entries(BUILTIN_DEVICE_GEO);
+  assert.equal(entries.length, 13);
+
+  const positions: Array<[string, [number, number, number]]> = [];
+  for (const [id, geo] of entries) {
+    const frame = getGlobeSurfaceFrame(geo.lat, geo.lon);
+    const r = Math.hypot(...frame.position);
+    assert.ok(Math.abs(r - GLOBE_RADIUS) < 1e-6, `${id} must sit on globe surface`);
+    // Verify east · up == 0 and unit length
+    const dotEU =
+      frame.east[0] * frame.up[0] + frame.east[1] * frame.up[1] + frame.east[2] * frame.up[2];
+    assert.ok(Math.abs(dotEU) < 1e-6, `${id} surface frame must be orthogonal`);
+    positions.push([id, frame.position]);
+  }
+
+  // Ensure no two built-in devices collide on the globe
+  for (let i = 0; i < positions.length; i++) {
+    for (let j = i + 1; j < positions.length; j++) {
+      const [idA, pA] = positions[i];
+      const [idB, pB] = positions[j];
+      const d = Math.hypot(pA[0] - pB[0], pA[1] - pB[1], pA[2] - pB[2]);
+      assert.ok(d >= 2.2, `Devices ${idA} and ${idB} too close on globe: ${d.toFixed(2)}`);
+    }
+  }
+
+  // Verify trans-Pacific submarine arc rises cleanly ABOVE the Earth sphere surface
+  const jpPos = getGlobeSurfaceFrame(BUILTIN_DEVICE_GEO['jp-ixp'].lat, BUILTIN_DEVICE_GEO['jp-ixp'].lon).position;
+  const usPos = getGlobeSurfaceFrame(BUILTIN_DEVICE_GEO['us-ixp'].lat, BUILTIN_DEVICE_GEO['us-ixp'].lon).position;
+  const mid = sampleGlobeArcPoint(jpPos, usPos, 0.5, 2.55);
+  const midR = Math.hypot(...mid);
+  assert.ok(midR > GLOBE_RADIUS + 2.4, `Pacific arc midpoint must float above globe (got ${midR.toFixed(2)})`);
+});
+
+test('Hierarchical Globe Spaces partition all 13 devices cleanly with non-overlapping buildings, interiors, and live inter-building links', () => {
+  assert.equal(GLOBE_SPACE_LIST.length, 6);
+
+  // Every built-in device belongs to exactly one room/building
+  const covered = new Set<string>();
+  for (const space of GLOBE_SPACE_LIST) {
+    const devs = getDevicesInSpace(space.id, DEVICES_3D);
+    assert.ok(devs.length >= 1, `Space ${space.id} must hold at least 1 device`);
+    for (const d of devs) {
+      assert.equal(covered.has(d.id), false, `Device ${d.id} must not be duplicated across spaces`);
+      covered.add(d.id);
+    }
+
+    // Verify zero interior floor overlap among devices inside the same room
+    for (let i = 0; i < devs.length; i++) {
+      for (let j = i + 1; j < devs.length; j++) {
+        const [xA, zA] = getDeviceInteriorPos(devs[i].id, DEVICES_3D);
+        const [xB, zB] = getDeviceInteriorPos(devs[j].id, DEVICES_3D);
+        const dist = Math.hypot(xA - xB, zA - zB);
+        assert.ok(
+          dist >= 2.6,
+          `Interior devices ${devs[i].id} and ${devs[j].id} in ${space.id} too close: ${dist.toFixed(2)}`
+        );
+      }
+    }
+  }
+  assert.equal(covered.size, Object.keys(DEVICES_3D).length);
+
+  // Verify the 6 buildings on the Earth Globe do not collide
+  const buildingWorldPos = GLOBE_SPACE_LIST.map((s) => ({
+    id: s.id,
+    pos: getSpaceGlobeWorldPos(s.id, 0),
+  }));
+  for (let i = 0; i < buildingWorldPos.length; i++) {
+    for (let j = i + 1; j < buildingWorldPos.length; j++) {
+      const a = buildingWorldPos[i];
+      const b = buildingWorldPos[j];
+      const d = Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]);
+      assert.ok(d >= 3.2, `Buildings ${a.id} and ${b.id} too close on globe: ${d.toFixed(2)}`);
+    }
+  }
+
+  // Verify custom user-added devices automatically map to Tokyo Apartment room
+  const { spec: customSwitch } = createCustomDeviceSpec('switch', DEVICES_3D);
+  assert.equal(getDeviceSpaceId(customSwitch.id), 'tokyo-apartment');
+
+  // Verify inter-building globe links reflect real physical cables (and vanish when unplugged!)
+  const topo = createDefaultTopologyState();
+  const linksBefore = getInterSpaceLinks(topo.cables, []);
+  assert.ok(
+    linksBefore.some(
+      (l) =>
+        (l.fromSpace === 'tokyo-apartment' && l.toSpace === 'tokyo-telecom-corridor') ||
+        (l.toSpace === 'tokyo-apartment' && l.fromSpace === 'tokyo-telecom-corridor')
+    )
+  );
+  assert.ok(
+    linksBefore.some((l) => l.medium === 'submarine'),
+    'Trans-Pacific submarine link must appear between Chiba Landing Station and LA IXP'
+  );
+
+  const unpluggedCables = topo.cables.filter((c) => c.id !== 'c-ont-isp');
+  const linksAfter = getInterSpaceLinks(unpluggedCables, []);
+  assert.equal(
+    linksAfter.some(
+      (l) =>
+        (l.fromSpace === 'tokyo-apartment' && l.toSpace === 'tokyo-telecom-corridor') ||
+        (l.toSpace === 'tokyo-apartment' && l.fromSpace === 'tokyo-telecom-corridor')
+    ),
+    false,
+    'Unplugging fiber-ont <-> isp-gateway must remove the globe link between Tokyo Apartment and NTT Corridor'
+  );
+});
+
+test('IPv6 Global Unicast scenario encodes real 0x86DD + 40-byte IPv6 header with zero NAT at Home Router', () => {
+  const plan = build3DPacketLifecycle(
+    'ipv6_direct_global',
+    { ...SCENARIOS_3D.ipv6_direct_global.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG
+  );
+
+  const l2Stage = plan.stages.find((s) => s.id === 'ipv6-pc-l2');
+  assert.ok(l2Stage, 'IPv6 L2 stage must exist');
+  // EtherType bytes at offset 12..13 must be 0x86 0xDD
+  assert.equal(l2Stage.frame.bytes[12], 0x86);
+  assert.equal(l2Stage.frame.bytes[13], 0xdd);
+  // L3 IPv6 fixed 40-byte header starting with Version=6 (0x60)
+  const l3Layer = l2Stage.frame.layers.find((l) => l.id === 'L3');
+  assert.equal(l3Layer?.byteLength, 40, 'IPv6 L3 header must be strictly 40 bytes');
+  assert.equal(l2Stage.frame.bytes[14] >>> 4, 6, 'IPv6 version nibble must equal 6');
+
+  // Home Router must decrement Hop Limit 64 -> 63 WITHOUT rewriting source IPv6 (zero NAT!)
+  const routerHop = plan.stages.find((s) => s.deviceId === 'home-router');
+  assert.ok(routerHop, 'Home router hop must exist');
+  assert.equal(routerHop.frame.draft.srcIp, '240b:10:8a40:100::105', 'IPv6 must preserve global source IPv6 without SNAT');
+  assert.equal(routerHop.frame.draft.ttl, 63, 'Home router must decrement IPv6 Hop Limit 64->63');
+
+  const dest = plan.stages[plan.stages.length - 1];
+  assert.equal(dest.deviceId, 'public-server');
+  assert.equal(dest.frame.draft.srcIp, '240b:10:8a40:100::105');
+});
+
+test('Double NAT / CGNAT (NAT444) scenario rewrites LAN IP:Port -> 100.64.12.88:38412 -> 126.158.42.19:61042', () => {
+  const plan = build3DPacketLifecycle(
+    'nat_cgnat_pat',
+    { ...SCENARIOS_3D.nat_cgnat_pat.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG
+  );
+
+  const routerHop = plan.stages.find((s) => s.deviceId === 'home-router');
+  assert.ok(routerHop);
+  assert.equal(routerHop.frame.draft.srcIp, '100.64.12.88', 'Home router WAN sits in RFC 6598 CGNAT space');
+  assert.equal(routerHop.frame.draft.srcPort, 38412, 'Home router PAT rewrites source port');
+  assert.equal(routerHop.frame.ipv4ChecksumValid, true);
+
+  const ispHop = plan.stages.find((s) => s.deviceId === 'isp-gateway');
+  assert.ok(ispHop);
+  assert.equal(ispHop.frame.draft.srcIp, '126.158.42.19', 'ISP CGNAT rewrites 100.64.x.x -> shared public IPv4');
+  assert.equal(ispHop.frame.draft.srcPort, 61042, 'ISP CGNAT assigns shared public port block');
+  assert.equal(ispHop.frame.ipv4ChecksumValid, true);
+});
+
+test('FRP NAT Traversal scenario punches outbound tunnel from Home NAS to VPS then reverses via double DNAT', () => {
+  const plan = build3DPacketLifecycle(
+    'nat_traversal_frp',
+    { ...SCENARIOS_3D.nat_traversal_frp.defaultIntervention },
+    DUAL_CFG,
+    CLASH_CFG
+  );
+
+  assert.equal(plan.stages[0].deviceId, 'lan-nas');
+  const vpsStage = plan.stages.find((s) => s.deviceId === 'proxy-server');
+  assert.ok(vpsStage, 'Public VPS frps relay stage must exist');
+
+  const ispDnat = plan.stages.find((s) => s.id === 'frp-in-isp-dnat');
+  assert.ok(ispDnat);
+  assert.equal(ispDnat.frame.draft.dstIp, '100.64.12.88');
+
+  const routerDnat = plan.stages.find((s) => s.id === 'frp-in-router-dnat');
+  assert.ok(routerDnat);
+  assert.equal(routerDnat.frame.draft.dstIp, '192.168.50.10');
+
+  const finalNas = plan.stages[plan.stages.length - 1];
+  assert.equal(finalNas.deviceId, 'lan-nas');
+  assert.equal(finalNas.activeLayer, 'L7');
+});
+
+
+

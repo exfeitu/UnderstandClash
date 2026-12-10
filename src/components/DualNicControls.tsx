@@ -58,10 +58,10 @@ export function DualNicControls({
   return (
     <aside aria-label="双网卡实验控制台" className="space-y-4">
       {/* Network Parameter Switches */}
-      <div className="rounded-xl border border-slate-800/90 bg-[#0B111E] p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-100">网络状态与路由开关</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-slate-900">网络状态与路由开关</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
             点任意开关旁的“原理”可查看大白话讲解与内核代码
           </p>
         </div>
@@ -120,10 +120,10 @@ export function DualNicControls({
       </div>
 
       {/* Preset Test Packets */}
-      <div className="rounded-xl border border-slate-800/90 bg-[#0B111E] p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-100">发射测试数据包</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-slate-900">发射测试数据包</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
             点击触发拓扑流量动画与路由表最长前缀匹配追踪
           </p>
         </div>
@@ -136,32 +136,39 @@ export function DualNicControls({
                 key={pkt.id}
                 type="button"
                 onClick={() => onLaunchPacket(pkt.id)}
-                className={`group flex w-full items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+                className={`group flex w-full items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
                   isActive
-                    ? 'border-sky-400/60 bg-sky-500/12 text-slate-100'
-                    : 'border-slate-800/90 bg-[#0E1525] text-slate-200 hover:border-slate-600 hover:bg-[#131D33]'
+                    ? 'border-sky-400 bg-sky-50/80 text-slate-900'
+                    : 'border-slate-200 bg-slate-50/60 text-slate-800 hover:border-slate-300 hover:bg-white'
                 }`}
               >
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <span className="mt-0.5 shrink-0 text-slate-400 group-hover:text-sky-300" aria-hidden="true">
+                  <span
+                    className={`mt-0.5 shrink-0 ${
+                      isActive ? 'text-sky-600' : 'text-slate-400 group-hover:text-sky-600'
+                    }`}
+                    aria-hidden="true"
+                  >
                     {pkt.icon === 'globe' && <Globe className="h-4 w-4" />}
                     {pkt.icon === 'nas' && <HardDrive className="h-4 w-4" />}
                     {pkt.icon === 'subnet' && <Server className="h-4 w-4" />}
                     {pkt.icon === 'reverse' && <ShieldAlert className="h-4 w-4" />}
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium leading-snug">{pkt.title}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                    <div className="text-[13px] font-medium leading-snug text-slate-900">
+                      {pkt.title}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-600">
                       {pkt.target}
                     </div>
-                    <div className="mt-1 text-[11px] leading-snug text-slate-400">
+                    <div className="mt-1 text-[11px] leading-snug text-slate-500">
                       {pkt.hint}
                     </div>
                   </div>
                 </div>
                 <Send
                   className={`mt-1 h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${
-                    isActive ? 'text-sky-300' : 'text-slate-500 group-hover:text-slate-300'
+                    isActive ? 'text-sky-600' : 'text-slate-400 group-hover:text-slate-700'
                   }`}
                   aria-hidden="true"
                 />

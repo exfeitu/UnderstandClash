@@ -1,7 +1,9 @@
 import {
   encodePacketFrame,
   evaluateMutatedPacket,
+  isValidIpAddress,
   isValidIpv4,
+  isValidIpv6,
   type EncodedPacketFrame,
   type MutatedPacketVerdict,
   type PacketDraft,
@@ -17,10 +19,17 @@ import {
   type CustomTopologyState,
   type PcClashRuleItem,
 } from './networkSandbox';
+import {
+  deviceLocalToGlobeWorld,
+  getDeviceGeoCoord,
+} from './globeMath';
 import type { ClashConfig, DualNicConfig } from './types';
 
 export type Scenario3DId =
   | 'jp_us_gemini_tun'
+  | 'ipv6_direct_global'
+  | 'nat_cgnat_pat'
+  | 'nat_traversal_frp'
   | 'dual_nas_lan'
   | 'dual_baidu_wifi'
   | 'dns_query_flow'
@@ -139,9 +148,12 @@ export interface Device3DSpec {
   supportedLayers: DeviceLayerSpec[];
   /** Explicit explanation of why higher layers are NOT unpacked on this device */
   unpackedBoundaryNote: string;
-  /** World X/Z footprint center on the studio floor (y = 0) */
+  /** World X/Z legacy footprint coordinates */
   x: number;
   z: number;
+  /** Optional explicit geographic latitude/longitude on the 3D Earth globe */
+  lat?: number;
+  lon?: number;
   /** Dimensions of the device enclosure */
   width: number;
   depth: number;
@@ -884,6 +896,72 @@ export const SCENARIOS_3D: Record<Scenario3DId, Scenario3DMeta> = {
       socketBoundToPhysNic: false,
     },
   },
+  ipv6_direct_global: {
+    id: 'ipv6_direct_global',
+    name: 'IPv6 全球单播端到端直连 (0x86DD · 40B 定长首部 · 零 NAT)',
+    shortName: 'IPv6 全球直连',
+    subtitle:
+      '电脑分得全球公网 IPv6 (240b:10:8a40:100::105) → 家庭主路由零 NAT 纯转发 (Hop Limit-1 无 L3 校验和) → 跨洋直达 Google IPv6',
+    mode: 'dual-nic',
+    defaultIntervention: {
+      sourceApp: 'chrome',
+      srcIp: '240b:10:8a40:100::105',
+      dstIp: '2404:6800:4005:81a::200e',
+      ttl: 64,
+      protocol: 'TCP',
+      srcPort: 56210,
+      dstPort: 443,
+      tcpFlags: { syn: false, ack: true, psh: true, fin: false, rst: false },
+      domain: 'ipv6.google.com',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
+  nat_cgnat_pat: {
+    id: 'nat_cgnat_pat',
+    name: '双层 NAT / 运营商 CGNAT (NAT444 + PAT 端口映射表)',
+    shortName: '双层 NAT/CGNAT',
+    subtitle:
+      '内网 192.168.1.105:54218 → 主路由一层 PAT (100.64.12.88:38412) → 运营商二层 CGNAT (126.158.42.19:61042) → 公网服务',
+    mode: 'dual-nic',
+    defaultIntervention: {
+      sourceApp: 'chrome',
+      srcIp: '192.168.1.105',
+      dstIp: '142.250.190.46',
+      ttl: 64,
+      protocol: 'TCP',
+      srcPort: 54218,
+      dstPort: 443,
+      tcpFlags: { syn: false, ack: true, psh: true, fin: false, rst: false },
+      domain: 'api.github.com',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
+  nat_traversal_frp: {
+    id: 'nat_traversal_frp',
+    name: '内网穿透 (FRP 反向隧道穿透双层 NAT + CGNAT 访问家里 NAS)',
+    shortName: '内网穿透 FRP',
+    subtitle:
+      '内网 NAS 主动出站连公网 frps (45.77.120.88:7000) 在两级 NAT 留下 Conntrack 映射 → 公网请求沿已建隧道反向 DNAT 穿透入户',
+    mode: 'dual-nic',
+    defaultIntervention: {
+      sourceApp: 'chrome',
+      srcIp: '192.168.50.10',
+      dstIp: '45.77.120.88',
+      ttl: 64,
+      protocol: 'TCP',
+      srcPort: 51800,
+      dstPort: 7000,
+      tcpFlags: { syn: false, ack: true, psh: true, fin: false, rst: false },
+      domain: 'frp.home-nas.dev',
+      hasEthernetOverride: 'auto',
+      corruptChecksum: false,
+      socketBoundToPhysNic: false,
+    },
+  },
   dual_nas_lan: {
     id: 'dual_nas_lan',
     name: '电脑 → 交换机 → 内网 NAS (纯二层局域网)',
@@ -996,8 +1074,30 @@ export function isInterventionModified(
 }
 
 /**
- * Returns the exact 3D world position of a specific protocol layer inside a device,
- * accounting for whether that specific device is currently expanded (clicked into)!
+ * Returns the device-local vertical Y height (in unscaled chassis units) of a specific protocol
+ * layer inside a device, used by 3D device rigs when expanding internal OSI decks & PC motherboard.
+ */
+export function getDeviceLayerLocalY(
+  deviceId: Device3DId,
+  layer: Layer3DId,
+  deviceExpandAmount: number,
+  deviceMap?: Record<string, Device3DSpec>
+): number {
+  const dev = deviceMap?.[deviceId] ?? DEVICES_3D[deviceId as BuiltinDevice3DId];
+  if (!dev) return 0.5;
+  const idx = dev.supportedLayers.findIndex((l) => l.layer === layer);
+  const safeIdx = idx >= 0 ? idx : dev.supportedLayers.length - 1;
+  const count = dev.supportedLayers.length;
+
+  const closedStep = Math.max(0.28, (dev.closedHeight - 0.32) / Math.max(count, 1));
+  const expandedStep = 1.08;
+  const step = closedStep + (expandedStep - closedStep) * deviceExpandAmount;
+  return 0.28 + safeIdx * step;
+}
+
+/**
+ * Returns the exact 3D world position on the Earth Globe surface of a specific protocol
+ * layer inside a device, accounting for whether that specific device is currently expanded!
  */
 export function getDeviceLayerWorldPos(
   deviceId: Device3DId,
@@ -1007,15 +1107,9 @@ export function getDeviceLayerWorldPos(
 ): [number, number, number] {
   const dev = deviceMap?.[deviceId] ?? DEVICES_3D[deviceId as BuiltinDevice3DId];
   if (!dev) return [0, 0.5, 0];
-  const idx = dev.supportedLayers.findIndex((l) => l.layer === layer);
-  const safeIdx = idx >= 0 ? idx : dev.supportedLayers.length - 1;
-  const count = dev.supportedLayers.length;
-
-  const closedStep = Math.max(0.28, (dev.closedHeight - 0.32) / Math.max(count, 1));
-  const expandedStep = 1.08;
-  const step = closedStep + (expandedStep - closedStep) * deviceExpandAmount;
-  const baseY = 0.28 + safeIdx * step;
-  return [dev.x, baseY, dev.z];
+  const baseY = getDeviceLayerLocalY(deviceId, layer, deviceExpandAmount, deviceMap);
+  const geo = getDeviceGeoCoord(deviceId, dev);
+  return deviceLocalToGlobeWorld(geo.lat, geo.lon, 0, baseY, 0);
 }
 
 export function getDevicePortWorldPos(
@@ -1024,36 +1118,44 @@ export function getDevicePortWorldPos(
 ): [number, number, number] {
   const dev = deviceMap?.[deviceId] ?? DEVICES_3D[deviceId as BuiltinDevice3DId];
   if (!dev) return [0, 0.42, 0];
-  return [dev.x, 0.42, dev.z];
+  const geo = getDeviceGeoCoord(deviceId, dev);
+  return deviceLocalToGlobeWorld(geo.lat, geo.lon, 0, 0.42, 0);
 }
 
 /**
- * Returns the exact 3D world position for a stage — snapping directly onto the specific
- * running software module (Antigravity / Chrome / Clash / Clash TUN) when any PC host is expanded!
+ * Returns the exact 3D globe world position for a stage — snapping directly onto the specific
+ * running software module (Antigravity / Chrome / Clash / Clash TUN) when any PC host is expanded,
+ * or sitting cleanly right above the closed chassis roof when collapsed!
  */
 export function getStageWorldPos(
   stage: Pick<LifecycleStage3D, 'deviceId' | 'activeLayer' | 'activeSoftware'>,
   deviceExpandAmount: number,
   deviceMap?: Record<string, Device3DSpec>
 ): [number, number, number] {
-  const [x, y, z] = getDeviceLayerWorldPos(
-    stage.deviceId,
-    stage.activeLayer,
-    deviceExpandAmount,
-    deviceMap
-  );
   const dev = deviceMap?.[stage.deviceId] ?? DEVICES_3D[stage.deviceId as BuiltinDevice3DId];
-  if (dev?.category === 'host' && stage.activeSoftware && deviceExpandAmount > 0.15) {
+  if (!dev) return [0, 0.5, 0];
+  const geo = getDeviceGeoCoord(stage.deviceId, dev);
+
+  const idx = dev.supportedLayers.findIndex((l) => l.layer === stage.activeLayer);
+  const safeIdx = idx >= 0 ? idx : dev.supportedLayers.length - 1;
+  const count = dev.supportedLayers.length;
+  const closedStep = Math.max(0.28, (dev.closedHeight - 0.32) / Math.max(count, 1));
+  const expandedStep = 1.08;
+  const step = closedStep + (expandedStep - closedStep) * deviceExpandAmount;
+
+  let localX = 0;
+  let localY = deviceExpandAmount < 0.15 ? dev.closedHeight + 0.62 : 0.28 + safeIdx * step;
+  let localZ = 0;
+
+  if (dev.category === 'host' && stage.activeSoftware && deviceExpandAmount > 0.15) {
     const mod = PC_SOFTWARE_MODULES[stage.activeSoftware];
     if (mod && mod.layer === stage.activeLayer) {
-      return [
-        x + mod.localX * deviceExpandAmount,
-        y + 0.18 * deviceExpandAmount,
-        z + mod.localZ * deviceExpandAmount,
-      ];
+      localX = mod.localX * deviceExpandAmount;
+      localY += 0.22 * deviceExpandAmount;
+      localZ = mod.localZ * deviceExpandAmount;
     }
   }
-  return [x, y, z];
+  return deviceLocalToGlobeWorld(geo.lat, geo.lon, localX, localY, localZ);
 }
 
 function makeDraft(
@@ -1153,12 +1255,14 @@ export function build3DPacketLifecycle(
   const cdnCacheHit =
     sandbox?.cdnCacheHit ?? topology.deviceConfigs['cdn-edge']?.cdnCacheHit ?? true;
 
-  const validDst = isValidIpv4(intervention.dstIp);
+  const validDstV4 = isValidIpv4(intervention.dstIp);
+  const validDstV6 = isValidIpv6(intervention.dstIp);
+  const validDst = isValidIpAddress(intervention.dstIp);
   const site = findFamousWebsite(intervention.domain);
   const isLanNasDst =
-    (validDst && matchesRoute(intervention.dstIp, '192.168.50.0', 24)) || Boolean(site?.isLan);
-  const isDnsDst = validDst && (intervention.dstIp === '223.5.5.5' || intervention.dstPort === 53);
-  const isFakeIpDst = validDst && matchesRoute(intervention.dstIp, '198.18.0.0', 16);
+    (validDstV4 && matchesRoute(intervention.dstIp, '192.168.50.0', 24)) || Boolean(site?.isLan);
+  const isDnsDst = validDstV4 && (intervention.dstIp === '223.5.5.5' || intervention.dstPort === 53);
+  const isFakeIpDst = validDstV4 && matchesRoute(intervention.dstIp, '198.18.0.0', 16);
 
   const ruleMatch = matchPcClashRule(intervention.domain || intervention.dstIp, clashRules);
 
@@ -1170,6 +1274,7 @@ export function build3DPacketLifecycle(
 
   const evalDraft = makeDraft(intervention, {
     hasEthernet: scenario.mode === 'dual-nic',
+    ipVersion: validDstV6 || scenarioId === 'ipv6_direct_global' ? 6 : 4,
     l7Type: l7Kind,
   });
   const verdict = evaluateMutatedPacket(scenario.mode, evalDraft, dualConfig, clashConfig);
@@ -1178,6 +1283,632 @@ export function build3DPacketLifecycle(
   const pushStage = (s: Omit<LifecycleStage3D, 'index'>) => {
     stages.push({ ...s, index: stages.length });
   };
+
+  // ============================================================================
+  // SPECIALIZED SCENARIO A: IPv6 GLOBAL UNICAST END-TO-END (0x86DD · 40B · NO NAT)
+  // ============================================================================
+  if (scenarioId === 'ipv6_direct_global' || validDstV6) {
+    const srcV6 = isValidIpv6(intervention.srcIp) ? intervention.srcIp : '240b:10:8a40:100::105';
+    const dstV6 = isValidIpv6(intervention.dstIp) ? intervention.dstIp : '2404:6800:4005:81a::200e';
+    const domain = intervention.domain || 'ipv6.google.com';
+    let hopLimit = intervention.ttl;
+
+    const mkV6 = (overrides: Partial<PacketDraft>) =>
+      encodePacketFrame(
+        makeDraft(intervention, {
+          ipVersion: 6,
+          srcIp: srcV6,
+          dstIp: dstV6,
+          ttl: hopLimit,
+          domain,
+          l7Type: 'TLS_CLIENT_HELLO',
+          ...overrides,
+        })
+      );
+
+    pushStage({
+      id: 'ipv6-pc-l7',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L7',
+      activeSoftware: intervention.sourceApp,
+      phaseLabel: `${sourceLabel} · L7 发起 IPv6 请求 (AAAA 记录)`,
+      title: `浏览器查询 AAAA 记录并向全球 IPv6 (${dstV6}) 发起 HTTPS 请求`,
+      detail: `在双栈网络中，Happy Eyeballs (RFC 8305) 优先使用 DNS AAAA 记录返回的 128 位 IPv6 地址 ${dstV6}，无需经过任何 IPv4 NAT 转换。`,
+      whereNow: `${sourceLabel} · L7 应用层 → Chrome 浏览器`,
+      operator: 'Chrome 浏览器 (DNS AAAA + TLS 1.3 SNI)',
+      nextDestination: `向下递交 L4 TCP 传输层 (:${intervention.srcPort} → :${intervention.dstPort})`,
+      encapsulationAction: '生成 [ L7 TLS · 目标 AAAA ]',
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkV6({ hasEthernet: false }),
+      tone: 'emerald',
+    });
+
+    pushStage({
+      id: 'ipv6-pc-l4',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L4',
+      phaseLabel: `${sourceLabel} · L4 TCP 传输层封装`,
+      title: `封装 TCP 头部 (:${intervention.srcPort} → :${intervention.dstPort}) · 绑定 IPv6 伪首部校验`,
+      detail: `在 IPv6 中 L3 取消了首部校验和，因此传输层 (TCP/UDP) 强制使用 128 位源/目的 IPv6 伪首部计算 L4 校验和，确保端到端完整性。`,
+      whereNow: `${sourceLabel} · L4 传输层 (TCP 协议栈)`,
+      operator: 'OS 内核 TCP/IPv6 Socket 栈',
+      nextDestination: `向下递交 L3 IPv6 网络层（封装 40 字节定长首部）`,
+      encapsulationAction: '封装 [ L4 TCP | L7 ]',
+      shells: { l7: true, l4: true, l3: false, l2: false },
+      frame: mkV6({ hasEthernet: false }),
+      tone: 'violet',
+    });
+
+    if (hopLimit <= 0) {
+      pushStage({
+        id: 'ipv6-pc-drop',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L3',
+        phaseLabel: `${sourceLabel} · L3 IPv6 Hop Limit = 0 丢包`,
+        title: 'IPv6 Hop Limit = 0 · 协议栈拒绝转发 [ ICMPv6 Time Exceeded ]',
+        detail: '跳数限制 (Hop Limit) 为 0，数据包原地丢弃并触发 ICMPv6 Type 3 超时错误。',
+        whereNow: `${sourceLabel} · L3 IPv6 协议栈`,
+        operator: 'OS 内核 IPv6 路由引擎',
+        nextDestination: '已原地丢弃 [ DROP ]',
+        encapsulationAction: 'Hop Limit=0 · 丢包 [ DROP ]',
+        shells: { l7: true, l4: true, l3: true, l2: false },
+        frame: mkV6({ hasEthernet: false }),
+        tone: 'rose',
+        dropped: true,
+        dropReason: 'IPv6 Hop Limit = 0，触发 ICMPv6 Type 3 丢包。',
+      });
+      return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+    }
+
+    pushStage({
+      id: 'ipv6-pc-l3',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L3',
+      activeSoftware: 'os-kernel',
+      phaseLabel: `${sourceLabel} · L3 IPv6 定长 40B 首部 (2000::/3 全球公网地址)`,
+      title: `封装 40 字节 IPv6 首部 (${srcV6} → ${dstV6}) · 无 L3 校验和`,
+      detail: `家庭电脑已通过 SLAAC / DHCPv6-PD 直接获得运营商下发的 /64 全球单播公网 IPv6 (${srcV6})！IPv6 首部固定 40 字节（含 16B 源地址 + 16B 目的地址），彻底取消了 IPv4 的 L3 校验和与分片字段。`,
+      whereNow: `${sourceLabel} · L3 网络层 → OS IPv6 路由表 (::/0)`,
+      operator: 'OS 内核 IPv6 协议栈 (RFC 8200 · 128-bit LPM)',
+      nextDestination: '经 ICMPv6 NDP 邻居发现解析网关 MAC，向下递交 L2 物理网卡',
+      encapsulationAction: '封装 40B [ L3 IPv6 | L4 | L7 ]',
+      shells: { l7: true, l4: true, l3: true, l2: false },
+      frame: mkV6({ hasEthernet: false }),
+      tone: 'sky',
+    });
+
+    pushStage({
+      id: 'ipv6-pc-l2',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L2',
+      phaseLabel: `${sourceLabel} · L2 物理网卡封装 EtherType 0x86DD`,
+      title: '套上以太网帧头 (EtherType = 0x86DD 标识 IPv6) 发出',
+      detail: `IPv6 废除了 ARP 广播，改为使用 ICMPv6 组播 NDP (Neighbor Discovery) 查得主路由器 MAC (c0:56:27:aa:bb:01)，并把以太网帧类型字段写为 0x86DD（IPv4 是 0x0800）。`,
+      whereNow: `${sourceLabel} · L2 物理网卡 (Wi-Fi 6E)`,
+      operator: 'Wi-Fi 6E 网卡驱动 + ICMPv6 NDP 缓存表',
+      nextDestination: '经家庭局域网链路发往客厅 Wi-Fi 6 AP / 弱电箱交换机',
+      encapsulationAction: '贴 L2 帧头 [ EtherType=0x86DD ]',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkV6({ hasEthernet: true }),
+      tone: 'teal',
+    });
+
+    const v6Path = resolveWiredRoute(
+      topology.cables,
+      sourceDeviceId,
+      'public-server',
+      allDevices,
+      new Set(['proxy-server', 'dns-server', 'lan-nas']),
+      true
+    );
+
+    if (!v6Path) {
+      pushStage({
+        id: 'ipv6-link-drop',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L1',
+        phaseLabel: `${sourceLabel} · L1 物理链路中断`,
+        title: '物理链路已断开 · 无法送达 IPv6 公网目标 [ DROP ]',
+        detail: '当前自定义接线拓扑中无通路到达公网服务器，请检查网线/光纤连接。',
+        whereNow: `${sourceLabel} · L1 物理接口`,
+        operator: '物理网卡链路检测芯片',
+        nextDestination: '链路中断 [ DROP ]',
+        encapsulationAction: 'NO CARRIER · 丢包',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: mkV6({ hasEthernet: true }),
+        tone: 'rose',
+        dropped: true,
+        dropReason: '物理链路断开，无法抵达 IPv6 公网服务器。',
+      });
+      return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+    }
+
+    const transitIds = v6Path.slice(1, -1);
+    for (let i = 0; i < transitIds.length; i++) {
+      const hopId = transitIds[i];
+      const dev = allDevices[hopId];
+      if (!dev) continue;
+      const nextDev = allDevices[transitIds[i + 1] ?? 'public-server'];
+      if (dev.maxLayer === 'L2') {
+        pushStage({
+          id: `ipv6-hop-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L2',
+          phaseLabel: `${dev.shortLabel} · 纯二层转发 (0x86DD 透传)`,
+          title: `${dev.shortLabel}仅按 MAC 转发 · Hop Limit 保持 ${hopLimit}`,
+          detail: `纯二层设备不解析 IPv6 首部，直接透传 0x86DD 帧，128 位 IPv6 地址与 Hop Limit (${hopLimit}) 丝毫未变。`,
+          whereNow: `${dev.shortLabel} · L2 数据链路层`,
+          operator: `${dev.shortLabel} L2 转发引擎`,
+          nextDestination: `送往「${nextDev?.shortLabel ?? '下一跳'}」`,
+          encapsulationAction: `L2 透传 0x86DD · Hop=${hopLimit}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: mkV6({ hasEthernet: true }),
+          tone: 'teal',
+        });
+      } else {
+        const prevHop = hopLimit;
+        hopLimit = Math.max(0, hopLimit - 1);
+        const f = mkV6({ hasEthernet: true });
+        if (hopLimit === 0) {
+          pushStage({
+            id: `ipv6-drop-${hopId}-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L3',
+            phaseLabel: `${dev.shortLabel} · IPv6 Hop Limit 归零丢包`,
+            title: `${dev.shortLabel}将 Hop Limit 减至 0 · 回发 ICMPv6 Time Exceeded`,
+            detail: 'IPv6 跳数限制耗尽，路由器立即丢包并回发 ICMPv6 Type 3 (Time Exceeded)。',
+            whereNow: `${dev.shortLabel} · L3 IPv6 路由引擎`,
+            operator: `${dev.shortLabel} L3 芯片`,
+            nextDestination: '已丢弃 [ DROP ]',
+            encapsulationAction: 'Hop Limit 1→0 · 丢包',
+            shells: { l7: true, l4: true, l3: true, l2: true },
+            frame: f,
+            tone: 'rose',
+            dropped: true,
+            dropReason: `${dev.shortLabel} 将 IPv6 Hop Limit 减至 0。`,
+          });
+          return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+        }
+        const isHomeRouter = hopId === 'home-router';
+        pushStage({
+          id: `ipv6-hop-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L3',
+          phaseLabel: isHomeRouter
+            ? '家庭主路由 · 纯 IPv6 路由 (零 NAT！无需改源 IP)'
+            : `${dev.shortLabel} · IPv6 128位路由转发`,
+          title: isHomeRouter
+            ? `家庭主路由零 NAT 放行！源 IPv6 保持 ${srcV6} · Hop ${prevHop}→${hopLimit}`
+            : `${dev.shortLabel}查 128 位 IPv6 路由表 · Hop Limit ${prevHop}→${hopLimit} (免重算校验和)`,
+          detail: isHomeRouter
+            ? `核心差异对比 IPv4：因为电脑已拥有全球唯一公网 IPv6 (${srcV6})，主路由器完全不做 SNAT/PAT 地址转换！仅替换 L2 MAC、将 Hop Limit 减 1 (${prevHop}→${hopLimit})，且因 IPv6 无 L3 校验和，无需重算 RFC 1071！`
+            : `${dev.shortLabel}执行 128 位前缀匹配转发，仅将 Hop Limit 从 ${prevHop} 减为 ${hopLimit}（不改源/目的 IPv6，也无需计算 L3 首部校验和，极大提升骨干网线速性能）。`,
+          whereNow: `${dev.shortLabel} · L3 IPv6 网络层`,
+          operator: isHomeRouter
+            ? 'OpenWrt IPv6 纯路由 + 防火墙状态检测 (零 NAT)'
+            : `${dev.shortLabel} IPv6 骨干路由器`,
+          nextDestination: `重贴下一跳 MAC 发往「${nextDev?.shortLabel ?? '公网服务器'}」`,
+          encapsulationAction: isHomeRouter
+            ? `零 NAT 保留源 IPv6 · Hop ${prevHop}→${hopLimit}`
+            : `IPv6 LPM · Hop ${prevHop}→${hopLimit} (无 L3 校验)`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: isHomeRouter ? 'emerald' : 'sky',
+        });
+      }
+    }
+
+    pushStage({
+      id: 'ipv6-dest-arrive',
+      deviceId: 'public-server',
+      activeLayer: 'L7',
+      phaseLabel: 'Google IPv6 服务器 · 端到端直达拆封完成',
+      title: `服务器直见你家里电脑的真实公网 IPv6 (${srcV6})！`,
+      detail: `全程零 NAT 改写！目标服务器看到的源地址正是东京书房电脑本机的 128 位公网 IPv6 (${srcV6})，端口 ${intervention.srcPort} 也原样保留。如果家庭路由器防火墙放行指定端口，公网设备同样可以直接访问家里 NAS，无需任何内网穿透！`,
+      whereNow: 'Gemini / Google IPv6 服务器 · L7 应用层',
+      operator: 'Google GFE IPv6 服务集群 (端到端直连)',
+      nextDestination: `沿原 IPv6 路由直接回包至 ${srcV6}:${intervention.srcPort}`,
+      encapsulationAction: 'IPv6 端到端拆封 · 源地址零改写',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkV6({ hasEthernet: true }),
+      tone: 'emerald',
+    });
+
+    return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  }
+
+  // ============================================================================
+  // SPECIALIZED SCENARIO B: DOUBLE NAT / ISP CGNAT (NAT444 + PAT TABLE)
+  // ============================================================================
+  if (scenarioId === 'nat_cgnat_pat') {
+    const lanIp = isValidIpv4(intervention.srcIp) ? intervention.srcIp : '192.168.1.105';
+    const lanPort = intervention.srcPort;
+    const cgnatWanIp = '100.64.12.88'; // RFC 6598 Shared Carrier-Grade NAT Private Space
+    const cgnatWanPort = 38412;
+    const ispPublicIp = '126.158.42.19'; // Shared ISP Public IPv4
+    const ispPublicPort = 61042;
+    const dstIp = isValidIpv4(intervention.dstIp) ? intervention.dstIp : '142.250.190.46';
+    let ttl = intervention.ttl;
+    let curSrcIp = lanIp;
+    let curSrcPort = lanPort;
+
+    const mkNat = (overrides: Partial<PacketDraft>) =>
+      encodePacketFrame(
+        makeDraft(intervention, {
+          ipVersion: 4,
+          srcIp: curSrcIp,
+          dstIp,
+          srcPort: curSrcPort,
+          ttl,
+          l7Type: 'TLS_CLIENT_HELLO',
+          ...overrides,
+        })
+      );
+
+    pushStage({
+      id: 'cgnat-pc-l7',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L7',
+      activeSoftware: intervention.sourceApp,
+      phaseLabel: `${sourceLabel} · L7 发起公网 HTTPS 请求`,
+      title: `内网电脑 (${lanIp}:${lanPort}) 发起访问 ${intervention.domain}`,
+      detail: `家庭内网设备只有 RFC 1918 私有地址 ${lanIp}，公网路由器根本不认私有地址，必须依赖沿途 NAT/PAT 改写源 IP 与源端口。`,
+      whereNow: `${sourceLabel} · L7 应用层 → Chrome`,
+      operator: 'Chrome 浏览器 (HTTPS/TLS)',
+      nextDestination: `递交本机 L4 TCP (源端口 :${lanPort} → :${intervention.dstPort})`,
+      encapsulationAction: `内网发包 [ ${lanIp}:${lanPort} ]`,
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkNat({ hasEthernet: false }),
+      tone: 'emerald',
+    });
+
+    pushStage({
+      id: 'cgnat-pc-l3',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L3',
+      activeSoftware: 'os-kernel',
+      phaseLabel: `${sourceLabel} · L4+L3 封装私有源地址 ${lanIp}:${lanPort}`,
+      title: `封装 IPv4 + TCP (${lanIp}:${lanPort} → ${dstIp}:${intervention.dstPort})`,
+      detail: `此时数据包携带私有内网源地址 ${lanIp}:${lanPort}；若不经 NAT 直接送上互联网，目标服务器无法回包。`,
+      whereNow: `${sourceLabel} · L3 网络层 → 准备发往家庭主路由`,
+      operator: 'OS 内核 TCP/IPv4 协议栈',
+      nextDestination: '经 Wi-Fi 6 AP 与弱电箱交换机送往家庭主路由器',
+      encapsulationAction: `私有五元组 ${lanIp}:${lanPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNat({ hasEthernet: true }),
+      tone: 'sky',
+    });
+
+    const natPath = resolveWiredRoute(
+      topology.cables,
+      sourceDeviceId,
+      'public-server',
+      allDevices,
+      new Set(['proxy-server', 'dns-server', 'lan-nas']),
+      true
+    );
+
+    if (!natPath) {
+      pushStage({
+        id: 'cgnat-drop',
+        deviceId: sourceDeviceId,
+        activeLayer: 'L1',
+        phaseLabel: `${sourceLabel} · 物理链路中断`,
+        title: '物理网线/光纤断开 · 无法到达 NAT 网关 [ DROP ]',
+        detail: '当前接线拓扑无法连通公网服务器，请检查接线。',
+        whereNow: `${sourceLabel} · L1 物理接口`,
+        operator: '网卡链路检测芯片',
+        nextDestination: '已丢弃 [ DROP ]',
+        encapsulationAction: 'NO CARRIER · DROP',
+        shells: { l7: true, l4: true, l3: true, l2: true },
+        frame: mkNat({ hasEthernet: true }),
+        tone: 'rose',
+        dropped: true,
+        dropReason: '物理链路已断开。',
+      });
+      return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+    }
+
+    const transitIds = natPath.slice(1, -1);
+    for (let i = 0; i < transitIds.length; i++) {
+      const hopId = transitIds[i];
+      const dev = allDevices[hopId];
+      if (!dev) continue;
+      const nextDev = allDevices[transitIds[i + 1] ?? 'public-server'];
+
+      if (dev.maxLayer === 'L2') {
+        pushStage({
+          id: `cgnat-hop-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L2',
+          phaseLabel: `${dev.shortLabel} · 纯二层桥接`,
+          title: `${dev.shortLabel}纯二层转发 · 源地址保持 ${curSrcIp}:${curSrcPort}`,
+          detail: `纯二层设备不做 NAT，也不减 TTL (${ttl})。`,
+          whereNow: `${dev.shortLabel} · L2 数据链路层`,
+          operator: `${dev.shortLabel} L2 转发引擎`,
+          nextDestination: `送往「${nextDev?.shortLabel ?? '下一跳'}」`,
+          encapsulationAction: `L2 透传 · TTL=${ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: mkNat({ hasEthernet: true }),
+          tone: 'teal',
+        });
+      } else if (hopId === 'home-router') {
+        const prevTtl = ttl;
+        ttl = Math.max(0, ttl - 1);
+        const beforeTuple = `${curSrcIp}:${curSrcPort}`;
+        curSrcIp = cgnatWanIp;
+        curSrcPort = cgnatWanPort;
+        const f = mkNat({ hasEthernet: true });
+        pushStage({
+          id: `cgnat-hop-home-router-${i}`,
+          deviceId: 'home-router',
+          activeLayer: 'L3',
+          phaseLabel: '家庭主路由 · 第一层 NAT / PAT (SNAT + 端口映射表 #1)',
+          title: `第一层家庭 PAT：${beforeTuple} → ${cgnatWanIp}:${cgnatWanPort} (100.64 运营商内网!)`,
+          detail: `关键真相：家用宽带大多没有独立公网 IPv4，路由器 WAN 口分到的是 RFC 6598 运营商级私有地址 ${cgnatWanIp}！主路由在 Conntrack 状态表登记 [${beforeTuple} ↔ ${cgnatWanIp}:${cgnatWanPort}]，改写源 IP 与 TCP 源端口、TTL ${prevTtl}→${ttl} 并重算 RFC 1071 校验和 (${f.ipv4ChecksumHex})！`,
+          whereNow: '家庭主路由 (OpenWrt) · L3 NAT/PAT 引擎',
+          operator: 'Conntrack 状态表 + PAT 端口地址转换 (NAT #1)',
+          nextDestination: `发往「${nextDev?.shortLabel ?? 'NTT 光猫'}」准备进入运营商第二层 CGNAT`,
+          encapsulationAction: `一层 PAT → ${cgnatWanIp}:${cgnatWanPort} · TTL ${prevTtl}→${ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: 'amber',
+        });
+      } else if (hopId === 'isp-gateway') {
+        const prevTtl = ttl;
+        ttl = Math.max(0, ttl - 1);
+        const beforeTuple = `${curSrcIp}:${curSrcPort}`;
+        curSrcIp = ispPublicIp;
+        curSrcPort = ispPublicPort;
+        const f = mkNat({ hasEthernet: true });
+        pushStage({
+          id: `cgnat-hop-isp-cgnat-${i}`,
+          deviceId: 'isp-gateway',
+          activeLayer: 'L3',
+          phaseLabel: 'NTT 汇聚网关 · 第二层运营商 CGNAT (NAT444)',
+          title: `第二层 CGNAT：${beforeTuple} → 共享公网 ${ispPublicIp}:${ispPublicPort}！`,
+          detail: `由于全球 IPv4 早已耗尽，运营商 BNG 把几百户 100.64.x.x 家庭用户复用到同一个共享公网 IP ${ispPublicIp} 上（按端口块分配，映射为 :${ispPublicPort}），写下第二张 CGNAT 状态表并重算校验和 (${f.ipv4ChecksumHex})。这也是为什么公网用户无法直接访问你家 NAS（未经出站登记的入站包在 CGNAT 就会被直接丢弃，且若为 Symmetric 对称 NAT 连 P2P 打洞都会失败）！`,
+          whereNow: '东京 NTT 汇聚网关 (BNG) · L3 CGNAT 模块',
+          operator: '运营商级 CGNAT (NAT444 · 端口块复用)',
+          nextDestination: `带着真正公网五元组 ${ispPublicIp}:${ispPublicPort} 送往「${nextDev?.shortLabel ?? '千叶海缆'}」`,
+          encapsulationAction: `二层 CGNAT → ${ispPublicIp}:${ispPublicPort} · TTL ${prevTtl}→${ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: 'rose',
+        });
+      } else {
+        const prevTtl = ttl;
+        ttl = Math.max(0, ttl - 1);
+        const f = mkNat({ hasEthernet: true });
+        pushStage({
+          id: `cgnat-hop-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L3',
+          phaseLabel: `${dev.shortLabel} · 公网骨干转发`,
+          title: `${dev.shortLabel}转发公网包 (${curSrcIp}:${curSrcPort} → ${dstIp}) · TTL ${prevTtl}→${ttl}`,
+          detail: `此时数据包已携带运营商共享公网 IP ${curSrcIp}:${curSrcPort}，骨干路由器按公网 BGP 路由表高速转发。`,
+          whereNow: `${dev.shortLabel} · L3 网络层`,
+          operator: `${dev.shortLabel} BGP 路由器`,
+          nextDestination: `送往「${nextDev?.shortLabel ?? '目标服务器'}」`,
+          encapsulationAction: `公网路由 · TTL ${prevTtl}→${ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: 'sky',
+        });
+      }
+    }
+
+    pushStage({
+      id: 'cgnat-dest',
+      deviceId: 'public-server',
+      activeLayer: 'L7',
+      phaseLabel: '公网服务器 · 仅见运营商共享公网 IP:端口',
+      title: `服务器看到的来源是 ${ispPublicIp}:${ispPublicPort}（完全看不到 192.168.1.105）`,
+      detail: `回程数据包只需发回 ${ispPublicIp}:${ispPublicPort}：运营商 CGNAT 查映射表 #2 还原为 ${cgnatWanIp}:${cgnatWanPort}，家庭主路由再查映射表 #1 还原为 ${lanIp}:${lanPort}。若外部想主动访问你家内网，就必须使用「内网穿透 (FRP/Cloudflare Tunnel/STUN 打洞)」或「IPv6 直连」！`,
+      whereNow: '公网目标服务器 · L7 应用层',
+      operator: '目标服务器 TLS/HTTP 引擎',
+      nextDestination: `回包沿两级 NAT 反向映射还原至家庭电脑 ${lanIp}:${lanPort}`,
+      encapsulationAction: `双层 NAT 抵达 · 源=${ispPublicIp}:${ispPublicPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkNat({ hasEthernet: true }),
+      tone: 'emerald',
+    });
+
+    return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  }
+
+  // ============================================================================
+  // SPECIALIZED SCENARIO C: NAT TRAVERSAL (FRP REVERSE TUNNEL THROUGH DOUBLE NAT)
+  // ============================================================================
+  if (scenarioId === 'nat_traversal_frp') {
+    const nasIp = '192.168.50.10';
+    const nasTunnelPort = 51800;
+    const routerWanIp = '100.64.12.88';
+    const routerWanPort = 41200;
+    const ispPubIp = '126.158.42.19';
+    const ispPubPort = 59210;
+    const frpsIp = '45.77.120.88';
+    const frpsPort = 7000;
+
+    const mkFrp = (srcIp: string, dstIp: string, srcPort: number, dstPort: number, ttlVal: number, hasEth = true) =>
+      encodePacketFrame(
+        makeDraft(intervention, {
+          ipVersion: 4,
+          hasEthernet: hasEth,
+          srcIp,
+          dstIp,
+          srcPort,
+          dstPort,
+          ttl: ttlVal,
+          domain: 'frp.home-nas.dev',
+          l7Type: 'PROXY_ENCRYPTED',
+        })
+      );
+
+    // PHASE 1: Inside Home NAS (frpc) proactively initiates outbound TCP tunnel to Public VPS (frps)
+    pushStage({
+      id: 'frp-out-nas',
+      deviceId: 'lan-nas',
+      activeLayer: 'L7',
+      phaseLabel: '阶段 1/2 内网主动建隧道 · 家庭 NAS 启动 frpc',
+      title: `家里 NAS (${nasIp}:${nasTunnelPort}) 主动外连公网 frps (${frpsIp}:${frpsPort})`,
+      detail: `内网穿透核心思想：因为家庭路由 + 运营商 CGNAT 会拦截一切外部主动入站连接，所以必须由家里 NAS 上的 frpc / Cloudflare cloudflared 主动发起一条「出站 TCP 长连接」去连公网中转 VPS (${frpsIp}:${frpsPort})！`,
+      whereNow: '家庭 NAS (192.168.50.10) · L7 frpc 客户端',
+      operator: 'frpc / Tunnel 客户端 (主动出站打通双层 NAT)',
+      nextDestination: '经弱电箱交换机发往家庭主路由器（触发第一层 NAT 登记）',
+      encapsulationAction: 'frpc 主动出站建隧道 [ :51800→:7000 ]',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(nasIp, frpsIp, nasTunnelPort, frpsPort, 64),
+      tone: 'emerald',
+    });
+
+    pushStage({
+      id: 'frp-out-switch',
+      deviceId: 'lan-switch',
+      activeLayer: 'L2',
+      phaseLabel: '阶段 1/2 出站 · 弱电箱交换机二层转发',
+      title: '交换机将 NAS 出站隧道帧送往家庭主路由 (TTL=64)',
+      detail: '纯二层交换机按 MAC 表把 NAS 发出的 frpc 握手帧转发给家庭主路由器 LAN 口。',
+      whereNow: '弱电箱交换机 · L2 数据链路层',
+      operator: '千兆交换机 L2 CAM 表',
+      nextDestination: '送往家庭主路由器（即将写入 NAT 状态表）',
+      encapsulationAction: 'L2 转发 · 出站建连',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(nasIp, frpsIp, nasTunnelPort, frpsPort, 64),
+      tone: 'teal',
+    });
+
+    pushStage({
+      id: 'frp-out-router',
+      deviceId: 'home-router',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 1/2 出站 · 家庭路由登记 NAT 映射 #1',
+      title: `家庭路由放行出站并记住隧道：[${nasIp}:${nasTunnelPort} ↔ ${routerWanIp}:${routerWanPort}]`,
+      detail: `家庭主路由 NAT 放行所有内部主动发起的出站连接，并在 Conntrack 表中记下双向通道映射，之后只要有从 ${frpsIp}:7000 发回 ${routerWanIp}:${routerWanPort} 的包，防火墙就会合法放行！`,
+      whereNow: '家庭主路由 · L3 NAT 状态表 #1',
+      operator: 'OpenWrt Conntrack + SNAT/PAT',
+      nextDestination: '经光猫送往 NTT 运营商 CGNAT 网关',
+      encapsulationAction: `写映射 #1 → ${routerWanIp}:${routerWanPort} · TTL 64→63`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(routerWanIp, frpsIp, routerWanPort, frpsPort, 63),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'frp-out-isp',
+      deviceId: 'isp-gateway',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 1/2 出站 · 运营商 CGNAT 登记映射 #2',
+      title: `NTT CGNAT 放行出站并记住隧道：[${routerWanIp}:${routerWanPort} ↔ ${ispPubIp}:${ispPubPort}]`,
+      detail: `运营商 CGNAT 同样记下外网共享端口 ${ispPubIp}:${ispPubPort} 与你家路由的映射关系。至此，穿透两级 NAT 的双向合法通道已全部打通！`,
+      whereNow: '东京 NTT 汇聚网关 (CGNAT) · L3 状态表 #2',
+      operator: 'NTT 运营商 CGNAT 状态表',
+      nextDestination: '经千叶海缆与洛杉矶 IXP 抵达公网中转 VPS (frps)',
+      encapsulationAction: `写映射 #2 → ${ispPubIp}:${ispPubPort} · TTL 63→62`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(ispPubIp, frpsIp, ispPubPort, frpsPort, 62),
+      tone: 'sky',
+    });
+
+    pushStage({
+      id: 'frp-out-cable',
+      deviceId: 'jp-ixp',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 1/2 出站 · 跨太平洋海缆前往公网 VPS',
+      title: `穿透隧道控制包经 FASTER 海缆飞往美国公网节点 (${frpsIp})`,
+      detail: '数据包携带运营商公网 IP 126.158.42.19:59210 跨洋前往公网中转服务器 frps。',
+      whereNow: '千叶海缆出口 · L3 骨干路由',
+      operator: 'NTT Tier-1 海缆骨干网',
+      nextDestination: '抵达美国公网中转服务器 (frps 45.77.120.88:7000)',
+      encapsulationAction: '跨洋前往公网 frps · TTL 62→61',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(ispPubIp, frpsIp, ispPubPort, frpsPort, 61),
+      tone: 'sky',
+    });
+
+    // PHASE 2: Public VPS (frps) receives external user's request and pushes it BACK through the established TCP tunnel!
+    pushStage({
+      id: 'frp-vps-bridge',
+      deviceId: 'proxy-server',
+      activeLayer: 'L7',
+      phaseLabel: '阶段 2/2 反向穿透 · 公网 frps 接管外部请求并回推隧道',
+      title: `外部用户访问公网 ${frpsIp}:8080 → frps 复用已建隧道回推至 ${ispPubIp}:${ispPubPort}！`,
+      detail: `关键转折点！你在外面用手机访问公网中转站 ${frpsIp}:8080，frps 把该请求打包塞进刚才 NAS 主动建好的长连接里，以合法回包身份 (${frpsIp}:${frpsPort} → ${ispPubIp}:${ispPubPort}) 反向发回东京！（对比：若两级都是 Full-Cone NAT 也可通过 STUN 交换外网 IP:端口做 UDP P2P 打洞直连，无需中转带宽；若遇 Symmetric 对称 NAT 则必须像此处一样走 FRP/TURN/DERP 中转。）`,
+      whereNow: '公网中转 VPS (45.77.120.88) · L7 frps 反向代理服务端',
+      operator: 'frps 隧道多路复用引擎 (外网 :8080 → 隧道回推)',
+      nextDestination: `沿回程海缆发往东京 NTT CGNAT (${ispPubIp}:${ispPubPort})`,
+      encapsulationAction: 'frps 反向注入隧道 [ 45.77.120.88→126.158.42.19:59210 ]',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(frpsIp, ispPubIp, frpsPort, ispPubPort, 64),
+      tone: 'violet',
+    });
+
+    pushStage({
+      id: 'frp-in-ixp',
+      deviceId: 'us-ixp',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 2/2 回程穿透 · 美西 LA1 经海缆送回东京',
+      title: `回程隧道包 (${frpsIp}:${frpsPort} → ${ispPubIp}:${ispPubPort}) 跨洋返回日本`,
+      detail: '公网骨干路由器只需把包送回东京 NTT 运营商的公网 IP 126.158.42.19，根本不知道后面藏着两级 NAT。',
+      whereNow: '洛杉矶交换中心 (LA1) · L3 骨干路由',
+      operator: '美西 IXP 骨干路由器',
+      nextDestination: '经跨太平洋海缆返回东京 NTT CGNAT 网关',
+      encapsulationAction: '回程跨洋穿透 · TTL 64→63',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(frpsIp, ispPubIp, frpsPort, ispPubPort, 63),
+      tone: 'violet',
+    });
+
+    pushStage({
+      id: 'frp-in-isp-dnat',
+      deviceId: 'isp-gateway',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 2/2 反向穿透 · 命中 CGNAT 映射表 #2 执行 DNAT！',
+      title: `NTT CGNAT 查表命中！目的 DNAT：${ispPubIp}:${ispPubPort} → ${routerWanIp}:${routerWanPort}`,
+      detail: `因为刚才 NAS 主动出站建立了状态映射 #2，CGNAT 认为这是“合法回包”，直接放行并执行 DNAT（目的地址转换），将包送往你家路由 WAN 口 ${routerWanIp}:${routerWanPort}！`,
+      whereNow: '东京 NTT 汇聚网关 · L3 CGNAT 反向 DNAT',
+      operator: '运营商 CGNAT 反向状态表匹配 (DNAT #2)',
+      nextDestination: `穿透第一道运营商墙，经光纤入户送往家庭主路由`,
+      encapsulationAction: `CGNAT 反向 DNAT → ${routerWanIp}:${routerWanPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(frpsIp, routerWanIp, frpsPort, routerWanPort, 62),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'frp-in-router-dnat',
+      deviceId: 'home-router',
+      activeLayer: 'L3',
+      phaseLabel: '阶段 2/2 反向穿透 · 命中家庭 NAT 映射表 #1 执行 DNAT！',
+      title: `家庭主路由查表命中！目的 DNAT：${routerWanIp}:${routerWanPort} → ${nasIp}:${nasTunnelPort}`,
+      detail: `家庭路由器同样命中 Conntrack 状态表 #1，将目的地址改写回家庭内网 NAS (${nasIp}:${nasTunnelPort}) 并重算 IPv4 校验和，成功穿透第二道家庭防火墙！`,
+      whereNow: '家庭主路由 (OpenWrt) · L3 反向 DNAT',
+      operator: 'OpenWrt Conntrack 反向匹配 (DNAT #1)',
+      nextDestination: '经弱电箱交换机交付给东京书房内的家庭 NAS',
+      encapsulationAction: `家庭路由 DNAT → ${nasIp}:${nasTunnelPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(frpsIp, nasIp, frpsPort, nasTunnelPort, 61),
+      tone: 'amber',
+    });
+
+    pushStage({
+      id: 'frp-in-nas-done',
+      deviceId: 'lan-nas',
+      activeLayer: 'L7',
+      phaseLabel: '内网穿透成功 · NAS frpc 解封装交付本地服务',
+      title: `穿透成功！家庭 NAS (${nasIp}) 收到外部请求并转交本机 Web/SMB 服务`,
+      detail: `frpc 从长连接隧道解出外部用户的 HTTP/SMB 请求，转交本机 127.0.0.1:8080/445 处理，再把响应沿同一条隧道回传给公网用户！你无需公网 IPv4、无需改路由器端口转发，就完成了安全内网穿透。`,
+      whereNow: '家庭 NAS (192.168.50.10) · L7 frpc → 本地服务',
+      operator: 'frpc 解封装 + 本机 NAS 服务 (127.0.0.1:8080)',
+      nextDestination: '响应沿同条反向隧道回传给公网访问者 · 双向贯通！',
+      encapsulationAction: '内网穿透成功 · 交付 NAS 本地服务',
+      shells: { l7: true, l4: true, l3: true, l2: true },
+      frame: mkFrp(frpsIp, nasIp, frpsPort, nasTunnelPort, 61),
+      tone: 'emerald',
+    });
+
+    return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+  }
 
   // --- STAGE 1: PC L7 BIRTH (ANTIGRAVITY or CHROME) ---
   const isAntigravity = intervention.sourceApp === 'antigravity';
@@ -2266,13 +2997,25 @@ export function getByteProvenanceList(
           purpose =
             '标明当前发出数据帧的物理网卡硬件地址；局域网交换机靠这 6 字节自动学习 MAC-端口映射表。';
         } else {
-          purpose =
-            '2 字节协议类型标识（0x0800 = IPv4），告诉接收方网卡：拆掉这 14 字节外壳后应交给 IPv4 引擎处理。';
+          const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
+          purpose = isV6Frame
+            ? '2 字节协议类型标识（0x86DD = IPv6），告诉接收方网卡：拆掉这 14 字节外壳后应交给 IPv6 引擎处理。'
+            : '2 字节协议类型标识（0x0800 = IPv4），告诉接收方网卡：拆掉这 14 字节外壳后应交给 IPv4 引擎处理。';
         }
         break;
       }
 
       case 'l3.verIhl': {
+        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
+        if (isV6Frame) {
+          stampedBy = '用户电脑 OS 内核 IPv6 协议栈 (RFC 8200)';
+          stampBadge = 'IPv6 定长 40B 首部';
+          stampTone = 'sky';
+          changedAtThisHop = stageId === 'ipv6-pc-l3';
+          purpose =
+            '前 4 字节包含 Version=6 (0x6) + 流量类别 + 20 位 Flow Label；IPv6 首部固定为 40 字节，极大简化了路由器硬件解析。';
+          break;
+        }
         stampedBy = isUsProxy
           ? '美国代理服务器内核 IPv4 栈（发起新连接重封）'
           : isClashStage
@@ -2288,6 +3031,15 @@ export function getByteProvenanceList(
       }
 
       case 'l3.totalLen': {
+        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
+        if (isV6Frame) {
+          stampedBy = 'OS 内核 IPv6 协议栈';
+          stampBadge = 'IPv6 净荷长度';
+          stampTone = 'sky';
+          changedAtThisHop = stageId === 'ipv6-pc-l3';
+          purpose = '标明 IPv6 40 字节固定首部之后的 L4 + L7 净荷长度（不含 40B 首部自身）。';
+          break;
+        }
         stampedBy = isUsProxy
           ? '美国代理节点内核 IPv4 栈'
           : isClashStage
@@ -2395,14 +3147,34 @@ export function getByteProvenanceList(
       }
 
       case 'l3.srcIp': {
-        if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
-          stampedBy = '美国洛杉矶代理节点（彻底隐藏日本 IP，替换为美国出口 IP 45.77.120.88）';
-          stampBadge = '美代理换 US IP';
+        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
+        if (isV6Frame) {
+          stampedBy = `本机全球公网 IPv6 (${frame.draft.srcIp}) · 经家庭路由与运营商全程零 NAT 改写！`;
+          stampBadge = 'IPv6 全球单播 · 零 NAT';
+          stampTone = 'emerald';
+          changedAtThisHop = stageId === 'ipv6-pc-l3';
+          purpose =
+            '16 字节 (128-bit) 全球唯一公网单播地址：家庭设备直接可路由，彻底摆脱 IPv4 双层 NAT/CGNAT 束缚！';
+          break;
+        }
+        if (frame.draft.srcIp.startsWith('100.64.')) {
+          stampedBy = `家庭主路由第一层 NAT/PAT（已改写为运营商 CGNAT 私有地址 ${frame.draft.srcIp}）`;
+          stampBadge = '一层 PAT → 100.64.x.x';
+          stampTone = 'amber';
+          changedAtThisHop = isRouter;
+        } else if (stageId.includes('cgnat-hop-isp') || stageId === 'frp-out-isp') {
+          stampedBy = `NTT 运营商第二层 CGNAT（已将 100.64 再次转换为共享公网 IP ${frame.draft.srcIp}）`;
+          stampBadge = '二层 CGNAT 改写';
+          stampTone = 'rose';
+          changedAtThisHop = true;
+        } else if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
+          stampedBy = '美国洛杉矶代理/中转节点（公网出口 IP 45.77.120.88）';
+          stampBadge = '公网节点源 IP';
           stampTone = 'violet';
           changedAtThisHop = isUsProxy;
         } else if (isRouter || isIsp || isJpIxp || isUsIxp || isOnt) {
-          stampedBy = `东京家庭主路由器 SNAT 模块（已将内网 IP 替换为东京公网 ${frame.draft.srcIp}）`;
-          stampBadge = isRouter ? '主路由 SNAT 改写' : '携带东京公网 IP';
+          stampedBy = `东京家庭主路由器 / 运营商 SNAT/NAT 模块（当前源 IP ${frame.draft.srcIp}）`;
+          stampBadge = isRouter ? '主路由 SNAT 改写' : '携带出口公网 IP';
           stampTone = 'amber';
           changedAtThisHop = isRouter;
         } else if (isCustomRouter) {
@@ -2427,12 +3199,30 @@ export function getByteProvenanceList(
       }
 
       case 'l3.dstIp': {
-        if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
+        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.dstIp.includes(':');
+        if (isV6Frame) {
+          stampedBy = `DNS AAAA 记录解析出的 128 位目标公网 IPv6 (${frame.draft.dstIp})`;
+          stampBadge = 'IPv6 目的地址';
+          stampTone = 'sky';
+          changedAtThisHop = stageId === 'ipv6-pc-l3';
+          purpose =
+            '16 字节 (128-bit) IPv6 全网路由地址：沿途每台三层 IPv6 路由器按 128 位最长前缀匹配 (LPM) 查表直达目标！';
+          break;
+        }
+        if (stageId === 'frp-in-isp-dnat' || stageId === 'frp-in-router-dnat') {
+          stampedBy =
+            stageId === 'frp-in-isp-dnat'
+              ? `运营商 CGNAT 查反向状态表执行 DNAT（目的改为你家路由 WAN ${frame.draft.dstIp}）`
+              : `家庭主路由查 Conntrack 状态表执行 DNAT（目的还原为内网 NAS ${frame.draft.dstIp}）`;
+          stampBadge = '反向穿透 DNAT 改写';
+          stampTone = 'amber';
+          changedAtThisHop = true;
+        } else if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
           stampedBy = `美国代理节点本地无污染 DNS 解析（填入目标真实 IP ${frame.draft.dstIp}）`;
           stampBadge = '美代理填目标 IP';
           stampTone = 'emerald';
           changedAtThisHop = isUsProxy;
-        } else if (isClashStage || (isProxyEncrypted && !stageId.startsWith('pc-l7'))) {
+        } else if (isClashStage || (isProxyEncrypted && !stageId.startsWith('pc-l7') && !stageId.startsWith('frp-'))) {
           stampedBy = `Clash 核心规则引擎（把 Fake-IP 改写为美国出口节点 ${frame.draft.dstIp}）`;
           stampBadge = 'Clash 改写为美节点';
           stampTone = 'violet';

@@ -53,6 +53,7 @@ export interface PacketLayerSummary {
 
 export interface PacketDraft {
   hasEthernet: boolean;
+  ipVersion?: 4 | 6;
   srcMac: string;
   dstMac: string;
   srcIp: string;
@@ -135,10 +136,49 @@ export function isValidIpv4(ip: string): boolean {
   });
 }
 
+export function isValidIpv6(ip: string): boolean {
+  const clean = ip.trim();
+  if (!clean.includes(':')) return false;
+  const doubleColons = clean.split('::');
+  if (doubleColons.length > 2) return false;
+  const left = doubleColons[0] ? doubleColons[0].split(':') : [];
+  const right = doubleColons[1] ? doubleColons[1].split(':') : [];
+  const allGroups = [...left, ...right];
+  if (doubleColons.length === 1 && allGroups.length !== 8) return false;
+  if (doubleColons.length === 2 && allGroups.length >= 8) return false;
+  return allGroups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g));
+}
+
+export function isValidIpAddress(ip: string): boolean {
+  return isValidIpv4(ip) || isValidIpv6(ip);
+}
+
 export function parseIpv4Bytes(ip: string): [number, number, number, number] {
   if (!isValidIpv4(ip)) return [0, 0, 0, 0];
   const parts = ip.trim().split('.').map(Number);
   return [parts[0], parts[1], parts[2], parts[3]];
+}
+
+/**
+ * Parses a standard RFC 4291 IPv6 address (supporting `::` zero compression) into 16 exact wire bytes.
+ */
+export function parseIpv6Bytes(ip: string): number[] {
+  if (!isValidIpv6(ip)) return new Array(16).fill(0);
+  const clean = ip.trim();
+  const [leftStr, rightStr] = clean.split('::');
+  const left = leftStr ? leftStr.split(':') : [];
+  const right = rightStr !== undefined ? (rightStr ? rightStr.split(':') : []) : [];
+  const missing = 8 - left.length - right.length;
+  const fullGroups =
+    rightStr !== undefined
+      ? [...left, ...new Array(Math.max(0, missing)).fill('0'), ...right]
+      : left;
+  const out: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const val = Number.parseInt(fullGroups[i] || '0', 16) & 0xffff;
+    out.push((val >>> 8) & 0xff, val & 0xff);
+  }
+  return out;
 }
 
 export function parseMacBytes(mac: string): number[] {
@@ -461,20 +501,26 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
 
   const l7 = buildL7Payload(draft);
   const l4Length = draft.protocol === 'TCP' ? 20 : 8;
-  const ipTotalLength = 20 + l4Length + l7.bytes.length;
+  const isIpv6 =
+    draft.ipVersion === 6 ||
+    draft.srcIp.includes(':') ||
+    draft.dstIp.includes(':');
+  const ipTotalLength = (isIpv6 ? 40 : 20) + l4Length + l7.bytes.length;
 
   // --- Layer 2: Ethernet II (14 bytes) when NOT on raw L3 TUN interface ---
   if (draft.hasEthernet) {
     const l2Start = bytes.length;
     const dstMacBytes = parseMacBytes(draft.dstMac);
     const srcMacBytes = parseMacBytes(draft.srcMac);
-    const etherTypeBytes = [0x08, 0x00]; // IPv4
+    const etherTypeBytes = isIpv6 ? [0x86, 0xdd] : [0x08, 0x00];
     bytes.push(...dstMacBytes, ...srcMacBytes, ...etherTypeBytes);
 
     layers.push({
       id: 'L2',
       title: 'L2 以太网帧头 (Ethernet II)',
-      subtitle: '14 Bytes · 决定物理链路的下一跳 MAC',
+      subtitle: isIpv6
+        ? '14 Bytes · EtherType=0x86DD 标识载荷为 IPv6'
+        : '14 Bytes · 决定物理链路的下一跳 MAC',
       byteStart: l2Start,
       byteLength: 14,
     });
@@ -487,7 +533,9 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
         valueDisplay: draft.dstMac,
         byteStart: l2Start,
         byteLength: 6,
-        explanation: '同网段直连填目标设备 MAC（如 NAS），跨网段则填下一跳网关 MAC（如路由器）；每经过一跳路由器都会改写。',
+        explanation: isIpv6
+          ? 'IPv6 不再使用 ARP 广播，而是通过 ICMPv6 NDP 邻居发现解析下一跳网关 MAC（跨跳依然每跳替换）。'
+          : '同网段直连填目标设备 MAC（如 NAS），跨网段则填下一跳网关 MAC（如路由器）；每经过一跳路由器都会改写。',
       },
       {
         id: 'l2.srcMac',
@@ -502,127 +550,224 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
         id: 'l2.etherType',
         layer: 'L2',
         name: '以太网类型 (EtherType)',
-        valueDisplay: '0x0800 (IPv4)',
+        valueDisplay: isIpv6 ? '0x86DD (IPv6)' : '0x0800 (IPv4)',
         byteStart: l2Start + 12,
         byteLength: 2,
-        explanation: '告知网卡驱动载荷内封装的是 IPv4 网络层数据包（0x0806 为 ARP，0x86DD 为 IPv6）。',
+        explanation: isIpv6
+          ? '0x86DD 告知网卡驱动与交换机：载荷内封装的是 128 位地址的 IPv6 数据包（IPv4 为 0x0800，ARP 为 0x0806）。'
+          : '告知网卡驱动载荷内封装的是 IPv4 网络层数据包（0x0806 为 ARP，0x86DD 为 IPv6）。',
       }
     );
   }
 
-  // --- Layer 3: IPv4 Header (20 bytes) ---
+  // --- Layer 3: IPv6 Fixed 40-byte Header (RFC 8200) OR IPv4 20-byte Header ---
   const l3Start = bytes.length;
   const ttlClamped = Math.max(0, Math.min(255, Math.round(draft.ttl)));
   const protoNum = draft.protocol === 'TCP' ? 6 : 17;
-  const srcIpBytes = parseIpv4Bytes(draft.srcIp);
-  const dstIpBytes = parseIpv4Bytes(draft.dstIp);
+  let checksumValid = true;
+  let ipv4ChecksumHex = 'N/A (IPv6 无 L3 校验和)';
 
-  const ipHeader: number[] = [
-    0x45, // Version=4, IHL=5 (20 bytes)
-    0x00, // DSCP / ECN
-    (ipTotalLength >>> 8) & 0xff,
-    ipTotalLength & 0xff,
-    0x1a, 0x2b, // Identification
-    0x40, 0x00, // Flags (DF=1) + Frag Offset
-    ttlClamped,
-    protoNum,
-    0x00, 0x00, // Checksum placeholder
-    ...srcIpBytes,
-    ...dstIpBytes,
-  ];
+  if (isIpv6) {
+    const payloadLen = l4Length + l7.bytes.length;
+    const srcV6Bytes = parseIpv6Bytes(draft.srcIp);
+    const dstV6Bytes = parseIpv6Bytes(draft.dstIp);
+    const v6Header: number[] = [
+      0x60, 0x01, 0x23, 0x45, // Version=6 (0110) | Traffic Class=0 | Flow Label=0x12345
+      (payloadLen >>> 8) & 0xff,
+      payloadLen & 0xff,
+      protoNum, // Next Header (6=TCP, 17=UDP)
+      ttlClamped, // Hop Limit (replaces IPv4 TTL)
+      ...srcV6Bytes,
+      ...dstV6Bytes,
+    ];
+    bytes.push(...v6Header);
 
-  const validChecksum = computeIpv4Checksum(ipHeader);
-  const finalChecksum = draft.corruptChecksum ? (validChecksum ^ 0x00ff) & 0xffff : validChecksum;
-  ipHeader[10] = (finalChecksum >>> 8) & 0xff;
-  ipHeader[11] = finalChecksum & 0xff;
-  const checksumValid = verifyIpv4Checksum(ipHeader);
-  const ipv4ChecksumHex = `0x${finalChecksum.toString(16).toUpperCase().padStart(4, '0')}`;
-
-  bytes.push(...ipHeader);
-
-  layers.push({
-    id: 'L3',
-    title: draft.hasEthernet ? 'L3 网络层 (IPv4)' : 'L3 网络层 (Raw IPv4 · TUN 无以太网帧头)',
-    subtitle: `20 Bytes · 路由表 LPM 查表依据 · 总长 ${ipTotalLength}B`,
-    byteStart: l3Start,
-    byteLength: 20,
-  });
-
-  fields.push(
-    {
-      id: 'l3.verIhl',
-      layer: 'L3',
-      name: '版本与首部长度 (Ver / IHL)',
-      valueDisplay: 'IPv4 (4) · IHL=5 (20 Bytes)',
+    layers.push({
+      id: 'L3',
+      title: draft.hasEthernet
+        ? 'L3 网络层 (IPv6 · 定长 40 字节 · 无 NAT)'
+        : 'L3 网络层 (Raw IPv6 · TUN 无以太网帧头)',
+      subtitle: `40 Bytes 固定首部 · 128 位全球单播地址 · 取消 L3 校验和`,
       byteStart: l3Start,
-      byteLength: 1,
-      bitDetail: '高4位 0100 (IPv4) | 低4位 0101 (5 × 4 = 20B)',
-      explanation: 'TUN 虚拟网卡是纯三层设备，内核直接从 0x45 开始读写原始 IPv4 包，不附带 14 字节以太网 MAC 头。',
-      editableKey: 'hasEthernet',
-    },
-    {
-      id: 'l3.totalLen',
-      layer: 'L3',
-      name: 'IP 总长度 (Total Length)',
-      valueDisplay: `${ipTotalLength} Bytes (0x${ipTotalLength.toString(16).toUpperCase().padStart(4, '0')})`,
-      byteStart: l3Start + 2,
-      byteLength: 2,
-      explanation: '包含 IPv4 头部 (20B) + 传输层头部 + 应用层载荷的全部字节数。',
-    },
-    {
-      id: 'l3.ttl',
-      layer: 'L3',
-      name: '生存时间 (TTL)',
-      valueDisplay: `${ttlClamped} hops`,
-      byteStart: l3Start + 8,
-      byteLength: 1,
-      bitDetail: `0b${ttlClamped.toString(2).padStart(8, '0')} (${ttlClamped})`,
-      explanation: '每经过一个三层路由器必须减 1；减至 0 时路由器直接丢弃并回复 ICMP Time Exceeded，防止路由环路把包无限转发。',
-      editableKey: 'ttl',
-    },
-    {
-      id: 'l3.protocol',
-      layer: 'L3',
-      name: '上层协议号 (Protocol)',
-      valueDisplay: draft.protocol === 'TCP' ? '6 (TCP)' : '17 (UDP)',
-      byteStart: l3Start + 9,
-      byteLength: 1,
-      explanation: '告知操作系统协议栈或 Mihomo gVisor 网络栈：该把载荷交给 TCP (6) 还是 UDP (17) 处理。',
-      editableKey: 'protocol',
-    },
-    {
-      id: 'l3.checksum',
-      layer: 'L3',
-      name: 'IPv4 首部校验和 (Header Checksum)',
-      valueDisplay: checksumValid ? `${ipv4ChecksumHex} (RFC 1071 校验通过)` : `${ipv4ChecksumHex} (校验错误!)`,
-      byteStart: l3Start + 10,
-      byteLength: 2,
-      explanation: '基于 20 字节 IPv4 头部按 RFC 1071 反码求和实时计算；只要 TTL、源 IP 或目的 IP 被改写，路由器/NAT 必须重新计算校验和，否则接收端直接丢包。',
-      editableKey: 'corruptChecksum',
-    },
-    {
-      id: 'l3.srcIp',
-      layer: 'L3',
-      name: '源 IP 地址 (Src IP)',
-      valueDisplay: draft.srcIp,
-      byteStart: l3Start + 12,
-      byteLength: 4,
-      bitDetail: ipToBinaryDotted(draft.srcIp),
-      explanation: '由操作系统根据出站网卡选定（Wi-Fi 为 192.168.1.105，有线为 192.168.50.100，TUN 为 198.18.0.1）；开启 ICS/NAT 转发时会被改写。',
-      editableKey: 'srcIp',
-    },
-    {
-      id: 'l3.dstIp',
-      layer: 'L3',
-      name: '目的 IP 地址 (Dst IP)',
-      valueDisplay: draft.dstIp,
-      byteStart: l3Start + 16,
-      byteLength: 4,
-      bitDetail: ipToBinaryDotted(draft.dstIp),
-      explanation: '内核路由引擎执行最长前缀匹配 (LPM) 的唯一依据；Fake-IP 模式下此处是 198.18.0.x 假地址，出站前会被 Clash 替换为代理节点 IP。',
-      editableKey: 'dstIp',
-    }
-  );
+      byteLength: 40,
+    });
+
+    fields.push(
+      {
+        id: 'l3.verIhl',
+        layer: 'L3',
+        name: '版本 / 流量类别 / 流标签 (Ver=6 · Flow Label)',
+        valueDisplay: 'IPv6 (6) · TC=0 · Flow=0x12345',
+        byteStart: l3Start,
+        byteLength: 4,
+        bitDetail: '高4位 0110 (IPv6) | 8位 Traffic Class | 20位 Flow Label（支持核心网无状态流控）',
+        explanation: 'IPv6 彻底去掉了可变首部长度 (IHL) 和分片选项，固定为 40 字节，让硬件路由器以极高线速转发。',
+        editableKey: 'hasEthernet',
+      },
+      {
+        id: 'l3.totalLen',
+        layer: 'L3',
+        name: '净荷长度 (Payload Length)',
+        valueDisplay: `${payloadLen} Bytes (不含 40B 首部)`,
+        byteStart: l3Start + 4,
+        byteLength: 2,
+        explanation: '仅统计 IPv6 40 字节首部之后的传输层 + 应用层净荷长度（IPv4 的 Total Length 含首部）。',
+      },
+      {
+        id: 'l3.protocol',
+        layer: 'L3',
+        name: '下一个首部 (Next Header)',
+        valueDisplay: draft.protocol === 'TCP' ? '6 (TCP)' : '17 (UDP)',
+        byteStart: l3Start + 6,
+        byteLength: 1,
+        explanation: '等价于 IPv4 的 Protocol 字段（0x06=TCP，0x11=UDP，0x3A=ICMPv6），也可串联扩展首部。',
+        editableKey: 'protocol',
+      },
+      {
+        id: 'l3.ttl',
+        layer: 'L3',
+        name: '跳数限制 (Hop Limit · 无 L3 校验和)',
+        valueDisplay: `${ttlClamped} hops (减 1 无需重算校验和)`,
+        byteStart: l3Start + 7,
+        byteLength: 1,
+        bitDetail: `0b${ttlClamped.toString(2).padStart(8, '0')} (${ttlClamped}) · IPv6 已废除 L3 校验和`,
+        explanation: '等价于 IPv4 的 TTL，每经过一台三层路由器减 1；因为 IPv6 删除了 L3 校验和，路由器改完 Hop Limit 直接转发，无需重算 RFC 1071！',
+        editableKey: 'ttl',
+      },
+      {
+        id: 'l3.srcIp',
+        layer: 'L3',
+        name: '源 IPv6 地址 (128-bit Global Unicast)',
+        valueDisplay: draft.srcIp,
+        byteStart: l3Start + 8,
+        byteLength: 16,
+        bitDetail: `16 Bytes · 2000::/3 全球唯一公网单播地址（端到端零 NAT！）`,
+        explanation: 'IPv6 拥有 2^128 个地址，连家庭电脑和 NAS 都能直接分到全球可路由公网 IPv6（经 SLAAC / DHCPv6-PD），过主路由器无需 SNAT 改写！',
+        editableKey: 'srcIp',
+      },
+      {
+        id: 'l3.dstIp',
+        layer: 'L3',
+        name: '目的 IPv6 地址 (128-bit Dst IPv6)',
+        valueDisplay: draft.dstIp,
+        byteStart: l3Start + 24,
+        byteLength: 16,
+        bitDetail: `16 Bytes · 按 128 位最长前缀匹配 (/64 · /48 · /32)`,
+        explanation: '全网 IPv6 核心路由器通过 128 位 LPM 查表转发；配合防火墙放行策略，公网设备可直接端到端访问家庭设备，无需内网穿透！',
+        editableKey: 'dstIp',
+      }
+    );
+  } else {
+    const srcIpBytes = parseIpv4Bytes(draft.srcIp);
+    const dstIpBytes = parseIpv4Bytes(draft.dstIp);
+
+    const ipHeader: number[] = [
+      0x45, // Version=4, IHL=5 (20 bytes)
+      0x00, // DSCP / ECN
+      (ipTotalLength >>> 8) & 0xff,
+      ipTotalLength & 0xff,
+      0x1a, 0x2b, // Identification
+      0x40, 0x00, // Flags (DF=1) + Frag Offset
+      ttlClamped,
+      protoNum,
+      0x00, 0x00, // Checksum placeholder
+      ...srcIpBytes,
+      ...dstIpBytes,
+    ];
+
+    const validChecksum = computeIpv4Checksum(ipHeader);
+    const finalChecksum = draft.corruptChecksum ? (validChecksum ^ 0x00ff) & 0xffff : validChecksum;
+    ipHeader[10] = (finalChecksum >>> 8) & 0xff;
+    ipHeader[11] = finalChecksum & 0xff;
+    checksumValid = verifyIpv4Checksum(ipHeader);
+    ipv4ChecksumHex = `0x${finalChecksum.toString(16).toUpperCase().padStart(4, '0')}`;
+
+    bytes.push(...ipHeader);
+
+    layers.push({
+      id: 'L3',
+      title: draft.hasEthernet ? 'L3 网络层 (IPv4)' : 'L3 网络层 (Raw IPv4 · TUN 无以太网帧头)',
+      subtitle: `20 Bytes · 路由表 LPM 查表依据 · 总长 ${ipTotalLength}B`,
+      byteStart: l3Start,
+      byteLength: 20,
+    });
+
+    fields.push(
+      {
+        id: 'l3.verIhl',
+        layer: 'L3',
+        name: '版本与首部长度 (Ver / IHL)',
+        valueDisplay: 'IPv4 (4) · IHL=5 (20 Bytes)',
+        byteStart: l3Start,
+        byteLength: 1,
+        bitDetail: '高4位 0100 (IPv4) | 低4位 0101 (5 × 4 = 20B)',
+        explanation: 'TUN 虚拟网卡是纯三层设备，内核直接从 0x45 开始读写原始 IPv4 包，不附带 14 字节以太网 MAC 头。',
+        editableKey: 'hasEthernet',
+      },
+      {
+        id: 'l3.totalLen',
+        layer: 'L3',
+        name: 'IP 总长度 (Total Length)',
+        valueDisplay: `${ipTotalLength} Bytes (0x${ipTotalLength.toString(16).toUpperCase().padStart(4, '0')})`,
+        byteStart: l3Start + 2,
+        byteLength: 2,
+        explanation: '包含 IPv4 头部 (20B) + 传输层头部 + 应用层载荷的全部字节数。',
+      },
+      {
+        id: 'l3.ttl',
+        layer: 'L3',
+        name: '生存时间 (TTL)',
+        valueDisplay: `${ttlClamped} hops`,
+        byteStart: l3Start + 8,
+        byteLength: 1,
+        bitDetail: `0b${ttlClamped.toString(2).padStart(8, '0')} (${ttlClamped})`,
+        explanation: '每经过一个三层路由器必须减 1；减至 0 时路由器直接丢弃并回复 ICMP Time Exceeded，防止路由环路把包无限转发。',
+        editableKey: 'ttl',
+      },
+      {
+        id: 'l3.protocol',
+        layer: 'L3',
+        name: '上层协议号 (Protocol)',
+        valueDisplay: draft.protocol === 'TCP' ? '6 (TCP)' : '17 (UDP)',
+        byteStart: l3Start + 9,
+        byteLength: 1,
+        explanation: '告知操作系统协议栈或 Mihomo gVisor 网络栈：该把载荷交给 TCP (6) 还是 UDP (17) 处理。',
+        editableKey: 'protocol',
+      },
+      {
+        id: 'l3.checksum',
+        layer: 'L3',
+        name: 'IPv4 首部校验和 (Header Checksum)',
+        valueDisplay: checksumValid ? `${ipv4ChecksumHex} (RFC 1071 校验通过)` : `${ipv4ChecksumHex} (校验错误!)`,
+        byteStart: l3Start + 10,
+        byteLength: 2,
+        explanation: '基于 20 字节 IPv4 头部按 RFC 1071 反码求和实时计算；只要 TTL、源 IP 或目的 IP 被改写，路由器/NAT 必须重新计算校验和，否则接收端直接丢包。',
+        editableKey: 'corruptChecksum',
+      },
+      {
+        id: 'l3.srcIp',
+        layer: 'L3',
+        name: '源 IP 地址 (Src IP)',
+        valueDisplay: draft.srcIp,
+        byteStart: l3Start + 12,
+        byteLength: 4,
+        bitDetail: ipToBinaryDotted(draft.srcIp),
+        explanation: '由操作系统根据出站网卡选定（Wi-Fi 为 192.168.1.105，有线为 192.168.50.100，TUN 为 198.18.0.1）；开启 ICS/NAT 转发时会被改写。',
+        editableKey: 'srcIp',
+      },
+      {
+        id: 'l3.dstIp',
+        layer: 'L3',
+        name: '目的 IP 地址 (Dst IP)',
+        valueDisplay: draft.dstIp,
+        byteStart: l3Start + 16,
+        byteLength: 4,
+        bitDetail: ipToBinaryDotted(draft.dstIp),
+        explanation: '内核路由引擎执行最长前缀匹配 (LPM) 的唯一依据；Fake-IP 模式下此处是 198.18.0.x 假地址，出站前会被 Clash 替换为代理节点 IP。',
+        editableKey: 'dstIp',
+      }
+    );
+  }
 
   // --- Layer 4: TCP (20B) or UDP (8B) ---
   const l4Start = bytes.length;
@@ -1211,6 +1356,24 @@ export function evaluateMutatedPacket(
       ? routes.filter((r) => !r.isTunInjected)
       : routes;
 
+  const isV6Dst = isValidIpv6(draft.dstIp);
+  if (isV6Dst) {
+    return {
+      frame,
+      severity: draft.ttl <= 0 ? 'danger' : 'ok',
+      headline:
+        draft.ttl <= 0
+          ? 'IPv6 Hop Limit = 0 · 路由器丢弃并回发 ICMPv6 Time Exceeded'
+          : `IPv6 全球单播直连 (${draft.srcIp} → ${draft.dstIp}) · 端到端零 NAT`,
+      detail:
+        draft.ttl <= 0
+          ? 'Hop Limit 归零，三层 IPv6 路由器丢弃该包并回送 ICMPv6 Type 3 (Time Exceeded)。'
+          : '采用 RFC 8200 定长 40 字节 IPv6 首部与 0x86DD 以太网类型：家庭路由与运营商直接按 128 位前缀纯路由转发，无需 SNAT/PAT 地址转换，也无需重算 L3 校验和！',
+      routeEvaluations: [],
+      winningRoute: null,
+    };
+  }
+
   const validDst = isValidIpv4(draft.dstIp);
   const { best } = validDst ? findBestRoute(draft.dstIp, effectiveRoutes) : { best: null };
   const dstBinary = validDst ? ipToBinaryDotted(draft.dstIp) : '无效 IPv4';
@@ -1243,8 +1406,8 @@ export function evaluateMutatedPacket(
     return {
       frame,
       severity: 'danger',
-      headline: 'IPv4 地址格式无效，协议栈拒绝封包',
-      detail: `请输入合法的点分十进制 IPv4 地址（例如 192.168.50.10、10.0.0.5、198.18.0.11 或 8.8.8.8）。`,
+      headline: 'IP 地址格式无效，协议栈拒绝封包',
+      detail: `请输入合法的 IPv4（如 192.168.50.10、142.250.190.46）或 IPv6 地址（如 2404:6800:4005:81a::200e）。`,
       routeEvaluations,
       winningRoute: null,
     };

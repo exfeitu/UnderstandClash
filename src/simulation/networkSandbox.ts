@@ -1,4 +1,5 @@
 import type { Device3DSpec } from './packetLifecycle3d';
+import { CUSTOM_GLOBE_SLOTS, getDeviceGeoCoord } from './globeMath';
 
 export type ClashRuleAction = 'PROXY' | 'DIRECT' | 'REJECT';
 
@@ -312,6 +313,19 @@ export function createCustomDeviceSpec(
     }
   }
 
+  // Pick first open globe geographic slot not occupied by an existing device
+  let geo = CUSTOM_GLOBE_SLOTS[existingList.length % CUSTOM_GLOBE_SLOTS.length];
+  for (const slot of CUSTOM_GLOBE_SLOTS) {
+    const taken = existingList.some((d) => {
+      const dg = getDeviceGeoCoord(d.id, d);
+      return Math.hypot(dg.lat - slot.lat, dg.lon - slot.lon) < 9;
+    });
+    if (!taken) {
+      geo = slot;
+      break;
+    }
+  }
+
   if (kind === 'host') {
     const ip = `192.168.1.${110 + sameKindCount}`;
     return {
@@ -328,6 +342,8 @@ export function createCustomDeviceSpec(
         unpackedBoundaryNote: `你自定义新增的第 ${sameKindCount} 台局域网电脑 (${ip})，内置真实 ATX 主板、CPU、DDR5 内存、GPU 与双网卡，可直接在「我的电脑」切换为流量发起端！`,
         x,
         z,
+        lat: geo.lat,
+        lon: geo.lon,
         width: 3.0,
         depth: 2.2,
         closedHeight: 3.2,
@@ -407,6 +423,8 @@ export function createCustomDeviceSpec(
         unpackedBoundaryNote: `你新增的二层扩展交换机 (VLAN ${vlan})：只解析 L2 MAC 地址做线速端口转发，绝不解析 IP，TTL 保持不变！`,
         x,
         z,
+        lat: geo.lat,
+        lon: geo.lon,
         width: 2.1,
         depth: 1.5,
         closedHeight: 0.7,
@@ -457,6 +475,8 @@ export function createCustomDeviceSpec(
       unpackedBoundaryNote: `你新增的三层二级/软路由器 (${lanIp})：数据包每经过它一次，都会剥离重贴 L2 MAC、执行 TTL 减 1、重算 RFC 1071 校验和，并可自由开关二级 NAT！`,
       x,
       z,
+      lat: geo.lat,
+      lon: geo.lon,
       width: 2.2,
       depth: 1.6,
       closedHeight: 0.96,

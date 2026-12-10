@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  getDeviceLayerWorldPos,
+  getDeviceLayerLocalY,
   PC_SOFTWARE_MODULES,
   type Device3DId,
   type Device3DSpec,
@@ -303,7 +303,8 @@ export interface ExpandableDeviceRig {
     isPacketHere: boolean,
     isFocused: boolean,
     isHovered: boolean,
-    activeSoftware?: PcSoftwareId
+    activeSoftware?: PcSoftwareId,
+    suppressLabel?: boolean
   ) => void;
 }
 
@@ -594,8 +595,8 @@ export function buildExpandableDeviceRig(
           : spec.supportedLayers.length === 3
             ? '仅 L1~L3 · 3 层'
             : '完整 L1~L7 · 5 层';
-  const labelSprite = createLabelSprite(spec.shortLabel, capBadge, accentHex, width > 2.8 ? 2.95 : 2.3);
-  labelSprite.position.set(0, category === 'router' ? 1.55 : 0.88, 0);
+  const labelSprite = createLabelSprite(spec.shortLabel, capBadge, accentHex, width > 2.8 ? 3.25 : 2.78);
+  labelSprite.position.set(0, category === 'router' ? 1.55 : 0.96, 0);
   topCap.add(labelSprite);
 
   group.add(topCap);
@@ -662,7 +663,7 @@ export function buildExpandableDeviceRig(
     slabGroup.add(tagSprite);
 
     const localDeviceMap = { [spec.id]: spec };
-    const [, initY] = getDeviceLayerWorldPos(spec.id, layerSpec.layer, 0, localDeviceMap);
+    const initY = getDeviceLayerLocalY(spec.id, layerSpec.layer, 0, localDeviceMap);
     slabGroup.position.y = initY;
     group.add(slabGroup);
 
@@ -894,10 +895,12 @@ export function buildExpandableDeviceRig(
     isPacketHere: boolean,
     isFocused: boolean,
     isHovered: boolean,
-    activeSoftware?: PcSoftwareId
+    activeSoftware?: PcSoftwareId,
+    suppressLabel = false
   ) => {
+    labelSprite.visible = !suppressLabel;
     const topLayerSpec = spec.supportedLayers[spec.supportedLayers.length - 1];
-    const [, topLayerY] = getDeviceLayerWorldPos(
+    const topLayerY = getDeviceLayerLocalY(
       spec.id,
       topLayerSpec.layer,
       expandAmount,
@@ -931,7 +934,7 @@ export function buildExpandableDeviceRig(
 
     // Position ONLY this device's supported protocol slabs & light up the active layer!
     for (const slab of layerSlabs) {
-      const [, sy] = getDeviceLayerWorldPos(spec.id, slab.layer, expandAmount, localDeviceMap);
+      const sy = getDeviceLayerLocalY(spec.id, slab.layer, expandAmount, localDeviceMap);
       slab.group.position.y = sy;
       slab.group.visible = expandAmount > 0.04;
 

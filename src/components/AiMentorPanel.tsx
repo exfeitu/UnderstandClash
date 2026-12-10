@@ -221,8 +221,8 @@ export function AiMentorPanel({
 
     return (
       <div className="space-y-4">
-        <div className="rounded-lg border border-slate-800/90 bg-[#0E1525] p-3.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-sky-700">
             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
               {isRemediate
@@ -230,7 +230,7 @@ export function AiMentorPanel({
                 : '严格导师苏格拉底追问清单（点击任意问题作为作答起点）'}
             </span>
           </div>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
             导师不会因为你背出定义就判你掌握，而是会通过反问、边界条件和调用链排查你的真实心智模型。
           </p>
           <div className="mt-2.5 space-y-1.5">
@@ -239,9 +239,9 @@ export function AiMentorPanel({
                 key={idx}
                 type="button"
                 onClick={() => setProbeInput(`针对问题「${q}」，我的理解是：`)}
-                className="flex w-full items-start gap-2 rounded-md border border-slate-800 bg-[#0B111E] px-3 py-2 text-left text-xs text-slate-200 transition-colors hover:border-sky-500/50 hover:text-sky-100"
+                className="flex w-full items-start gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-800 transition-colors hover:border-sky-300 hover:bg-sky-50/60"
               >
-                <span className="mt-0.5 shrink-0 font-mono text-[11px] text-sky-400">
+                <span className="mt-0.5 shrink-0 font-mono text-[11px] font-semibold text-sky-600">
                   Q{idx + 1}
                 </span>
                 <span className="leading-relaxed">{q}</span>
@@ -251,28 +251,28 @@ export function AiMentorPanel({
         </div>
 
         {messages.length > 0 && (
-          <div className="space-y-3 rounded-lg border border-slate-800/90 bg-[#080D18] p-3.5">
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5">
             {messages.map((msg, idx) => (
               <div
                 key={idx}
                 className={`rounded-lg border p-3 text-xs leading-relaxed ${
                   msg.role === 'learner'
-                    ? 'border-sky-500/35 bg-[#0E1D31] text-slate-100'
-                    : 'border-slate-700/80 bg-[#0F172A] text-slate-200'
+                    ? 'border-sky-200 bg-sky-50/80 text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-800'
                 }`}
               >
-                <p className="mb-1 text-[11px] font-semibold text-slate-400">
+                <p className="mb-1 text-[11px] font-semibold text-slate-500">
                   {msg.role === 'learner' ? '你的回答' : '严格技术导师诊断'}
                 </p>
                 <p className="whitespace-pre-wrap">{msg.content}</p>
 
                 {msg.misconceptions && msg.misconceptions.length > 0 && (
-                  <div className="mt-2.5 rounded border border-rose-500/35 bg-[#201118] p-2.5">
-                    <p className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-300">
+                  <div className="mt-2.5 rounded border border-rose-200 bg-rose-50 p-2.5">
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       识别到的心智模型漏洞 / 遗漏细节
                     </p>
-                    <ul className="mt-1 list-disc space-y-1 pl-4 text-[11px] text-rose-100/90">
+                    <ul className="mt-1 list-disc space-y-1 pl-4 text-[11px] text-rose-900">
                       {msg.misconceptions.map((m, i) => (
                         <li key={i}>{m}</li>
                       ))}
@@ -281,8 +281,8 @@ export function AiMentorPanel({
                 )}
 
                 {msg.missingPrerequisiteIds && msg.missingPrerequisiteIds.length > 0 && (
-                  <div className="mt-2.5 rounded border border-amber-500/35 bg-[#1D150B] p-2.5">
-                    <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                  <div className="mt-2.5 rounded border border-amber-200 bg-amber-50 p-2.5">
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800">
                       <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       建议立刻回溯以下前置基础
                     </p>
@@ -295,7 +295,7 @@ export function AiMentorPanel({
                             key={pid}
                             type="button"
                             onClick={() => onJumpToNode(pid, 3)}
-                            className="rounded border border-amber-400/50 bg-[#0B111E] px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                            className="rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
                           >
                             回到：{pNode.shortTitle}
                           </button>
@@ -306,9 +306,9 @@ export function AiMentorPanel({
                 )}
 
                 {msg.followUpQuestion && (
-                  <div className="mt-2.5 rounded border border-sky-500/35 bg-[#0C1A2C] p-2.5">
-                    <p className="text-[11px] font-semibold text-sky-300">下一层深度追问</p>
-                    <p className="mt-1 text-xs text-slate-100">{msg.followUpQuestion}</p>
+                  <div className="mt-2.5 rounded border border-sky-200 bg-sky-50 p-2.5">
+                    <p className="text-[11px] font-semibold text-sky-800">下一层深度追问</p>
+                    <p className="mt-1 text-xs text-slate-900">{msg.followUpQuestion}</p>
                   </div>
                 )}
               </div>
@@ -317,15 +317,15 @@ export function AiMentorPanel({
         )}
 
         {readyForAssess && onGoToStep && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-[#0C1D1A] px-3.5 py-2.5">
-            <div className="flex items-center gap-2 text-xs text-emerald-200">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs text-emerald-900">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
               <span>导师认为你对细节的追问回答已较为扎实，可以进入综合考核验证掌握度。</span>
             </div>
             <button
               type="button"
               onClick={() => onGoToStep(9)}
-              className="inline-flex items-center gap-1 rounded-md border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               前往步骤 9 综合考核
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -336,9 +336,9 @@ export function AiMentorPanel({
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-rose-500/45 bg-[#231018] px-3.5 py-2.5 text-xs text-rose-200"
+            className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
@@ -346,7 +346,7 @@ export function AiMentorPanel({
         <form onSubmit={handleSubmitProbe} className="space-y-2.5">
           <label
             htmlFor={`mentor-probe-${node.id}-${probeMode}`}
-            className="block text-xs font-medium text-slate-300"
+            className="block text-xs font-medium text-slate-700"
           >
             {isRemediate
               ? '写出你仍然困惑的机制，或尝试用新角度复述刚才卡壳的环节'
@@ -358,7 +358,7 @@ export function AiMentorPanel({
             value={probeInput}
             onChange={(e) => setProbeInput(e.target.value)}
             placeholder="例如：把你理解的完整数据包流向、内存数据结构和异常分支讲出来，导师会逐层追问并检验是否存在漏洞……"
-            className="w-full rounded-lg border border-slate-700/90 bg-[#080D18] px-3 py-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-slate-500">
@@ -367,7 +367,7 @@ export function AiMentorPanel({
             <button
               type="submit"
               disabled={isLoading || probeInput.trim().length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/60 bg-sky-500/20 px-4 py-2 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isLoading ? (
                 <>
@@ -389,17 +389,17 @@ export function AiMentorPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-violet-500/40 bg-[#151226] p-4">
-        <div className="flex items-center gap-2 text-xs font-semibold text-violet-300">
+      <div className="rounded-lg border border-violet-200 bg-violet-50/70 p-4">
+        <div className="flex items-center gap-2 text-xs font-semibold text-violet-700">
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           <span>步骤 9 · 独立原理阐述与综合掌握度考核（唯一升级为「已掌握」的入口）</span>
         </div>
-        <p className="mt-2 text-xs font-semibold text-slate-100">{node.assessmentTask}</p>
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-          <strong className="text-violet-200">流程图 / 调用链要求：</strong>
+        <p className="mt-2 text-xs font-semibold text-slate-900">{node.assessmentTask}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+          <strong className="text-violet-800">流程图 / 调用链要求：</strong>
           {node.diagramOrTracePrompt}
         </p>
-        <p className="mt-2 border-t border-violet-500/20 pt-2 text-[11px] text-slate-400">
+        <p className="mt-2 border-t border-violet-200 pt-2 text-[11px] text-slate-600">
           通过标准：概念理解、原理理解、工作机制、技术联系、实际应用、独立表达六大维度均分 ≥ 2.5 且单项不低于 2.0（达到「深入理解」及以上），且无致命心智模型错误。未通过时将自动跳转至「步骤 8 补充学习」并由导师换角度重构讲解。
         </p>
       </div>
@@ -407,10 +407,10 @@ export function AiMentorPanel({
       <form onSubmit={handleSubmitAssessment} className="space-y-3.5">
         <div>
           <div className="mb-1 flex items-center justify-between text-xs">
-            <label htmlFor={`assess-explain-${node.id}`} className="font-semibold text-slate-200">
+            <label htmlFor={`assess-explain-${node.id}`} className="font-semibold text-slate-800">
               1. 独立原理解释（必填 · 至少 20 字）
             </label>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+            <span className="font-mono text-[11px] tabular-nums text-slate-500">
               已输入 {explanationInput.trim().length} 字
             </span>
           </div>
@@ -420,14 +420,14 @@ export function AiMentorPanel({
             value={explanationInput}
             onChange={(e) => setExplanationInput(e.target.value)}
             placeholder="请脱离教材，完整讲清核心概念、设计原因、底层运行机制、与其他模块的联系，以及在真实网络故障中的排查思路……"
-            className="w-full rounded-lg border border-slate-700/90 bg-[#080D18] px-3 py-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor={`assess-diagram-${node.id}`}
-            className="mb-1 block text-xs font-semibold text-slate-200"
+            className="mb-1 block text-xs font-semibold text-slate-800"
           >
             2. 流程图 / 网络拓扑 / Go 调用链或抓包验证步骤（强烈建议填写，显著提升机制与应用评分）
           </label>
@@ -437,28 +437,28 @@ export function AiMentorPanel({
             value={diagramInput}
             onChange={(e) => setDiagramInput(e.target.value)}
             placeholder="例如：App -> DNS(198.18.0.x) -> OS Route(0.0.0.0/1) -> TUN -> gVisor -> FindHostByIP -> Tunnel.handleTCPConn -> Match Rules -> Proxy Adapter..."
-            className="w-full rounded-lg border border-slate-700/90 bg-[#080D18] px-3 py-2.5 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none"
           />
         </div>
 
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-rose-500/45 bg-[#231018] px-3.5 py-2.5 text-xs text-rose-200"
+            className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-400">
-            历史已考核次数：<strong className="font-mono text-slate-200">{progress.verificationCount}</strong> 次
+          <span className="text-[11px] text-slate-500">
+            历史已考核次数：<strong className="font-mono text-slate-900">{progress.verificationCount}</strong> 次
           </span>
           <button
             type="submit"
             disabled={isLoading || explanationInput.trim().length < 20}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/60 bg-violet-500/25 px-4 py-2.5 text-xs font-semibold text-violet-100 transition-colors hover:bg-violet-500/35 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isLoading ? (
               <>

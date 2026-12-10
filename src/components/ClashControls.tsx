@@ -58,25 +58,25 @@ export function ClashControls({
   return (
     <aside aria-label="Clash 核心实验控制台" className="space-y-4">
       {/* Clash Architecture Switches */}
-      <div className="rounded-xl border border-slate-800/90 bg-[#0B111E] p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-100">Clash (Mihomo) 核心参数</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-slate-900">Clash (Mihomo) 核心参数</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
             每个开关均可点“原理 / 源码”查看小白类比与 Go 代码实现
           </p>
         </div>
 
         <div className="space-y-3">
           {/* Inbound Mode Segmented Control */}
-          <div className="rounded-lg border border-slate-800/90 bg-[#0E1525] p-3">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <div className="mb-2 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-100">入站接管模式</span>
+                <span className="font-medium text-slate-900">入站接管模式</span>
                 <button
                   type="button"
                   onClick={() => onInspectTopic('system-proxy-vs-tun', 'beginner')}
                   aria-label="查看入站接管模式原理"
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-400 hover:text-sky-300"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-600 hover:text-sky-800"
                 >
                   <HelpCircle className="h-3 w-3" aria-hidden="true" />
                   原理
@@ -85,28 +85,28 @@ export function ClashControls({
                   type="button"
                   onClick={() => onInspectTopic('tun-nic', 'code')}
                   aria-label="查看 TUN Go 源码实现"
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-400 hover:text-violet-300"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 hover:text-violet-800"
                 >
                   <Code2 className="h-3 w-3" aria-hidden="true" />
                   源码
                 </button>
               </div>
-              <span className="font-mono text-[11px] text-violet-300">
+              <span className="font-mono text-[11px] font-medium text-violet-700">
                 {config.inboundMode === 'tun' ? 'L3 虚拟网卡' : 'L4/L7 :7890'}
               </span>
             </div>
             <div
               role="group"
               aria-label="入站模式"
-              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#080D18] p-1"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-1"
             >
               <button
                 type="button"
                 onClick={() => onChangeConfig({ ...config, inboundMode: 'system_proxy' })}
                 className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                   config.inboundMode === 'system_proxy'
-                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-sky-700 shadow-xs ring-1 ring-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 系统代理 (:7890)
@@ -116,14 +116,14 @@ export function ClashControls({
                 onClick={() => onChangeConfig({ ...config, inboundMode: 'tun' })}
                 className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                   config.inboundMode === 'tun'
-                    ? 'bg-violet-500/25 text-violet-100 ring-1 ring-inset ring-violet-400/50'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-violet-700 shadow-xs ring-1 ring-violet-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 TUN 虚拟网卡
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
               {config.inboundMode === 'tun'
                 ? '已向系统路由表动态注入 0.0.0.0/1 与 128.0.0.0/1 劫持全局流量'
                 : '仅依赖应用主动读取 :7890 代理设置，游戏与终端会绕过'}
@@ -131,15 +131,15 @@ export function ClashControls({
           </div>
 
           {/* DNS Mode Segmented Control */}
-          <div className="rounded-lg border border-slate-800/90 bg-[#0E1525] p-3">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
             <div className="mb-2 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-100">DNS 解析模式</span>
+                <span className="font-medium text-slate-900">DNS 解析模式</span>
                 <button
                   type="button"
                   onClick={() => onInspectTopic('fakeip-principle', 'beginner')}
                   aria-label="查看 Fake-IP 原理"
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-400 hover:text-sky-300"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-600 hover:text-sky-800"
                 >
                   <HelpCircle className="h-3 w-3" aria-hidden="true" />
                   原理
@@ -148,28 +148,28 @@ export function ClashControls({
                   type="button"
                   onClick={() => onInspectTopic('clash-dns', 'code')}
                   aria-label="查看 Fake-IP Go 源码实现"
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-400 hover:text-violet-300"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 hover:text-violet-800"
                 >
                   <Code2 className="h-3 w-3" aria-hidden="true" />
                   源码
                 </button>
               </div>
-              <span className="font-mono text-[11px] text-sky-300">
+              <span className="font-mono text-[11px] font-medium text-sky-700">
                 {config.dnsMode === 'fake_ip' ? '198.18.0.0/16' : '上游真实 IP'}
               </span>
             </div>
             <div
               role="group"
               aria-label="DNS 模式"
-              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#080D18] p-1"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-1"
             >
               <button
                 type="button"
                 onClick={() => onChangeConfig({ ...config, dnsMode: 'real_ip' })}
                 className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                   config.dnsMode === 'real_ip'
-                    ? 'bg-amber-500/20 text-amber-200 ring-1 ring-inset ring-amber-400/40'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-amber-800 shadow-xs ring-1 ring-amber-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Real-IP (传统)
@@ -179,14 +179,14 @@ export function ClashControls({
                 onClick={() => onChangeConfig({ ...config, dnsMode: 'fake_ip' })}
                 className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                   config.dnsMode === 'fake_ip'
-                    ? 'bg-violet-500/25 text-violet-100 ring-1 ring-inset ring-violet-400/50'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-violet-700 shadow-xs ring-1 ring-violet-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Fake-IP (秒回)
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
               {config.dnsMode === 'fake_ip'
                 ? '0ms 返回 198.18.0.x 假 IP 并记入小本本，出站还原为真实域名'
                 : '需先等待本地上游 DNS 返回真实 IP，易受污染且延迟更高'}
@@ -235,10 +235,10 @@ export function ClashControls({
       </div>
 
       {/* Preset Test Packets */}
-      <div className="rounded-xl border border-slate-800/90 bg-[#0B111E] p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="mb-3">
-          <h2 className="text-sm font-semibold text-slate-100">发射测试流量</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-slate-900">发射测试流量</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
             点击触发全链路动画，配合“单步调试”观察 DNS 与规则瀑布流
           </p>
         </div>
@@ -251,15 +251,17 @@ export function ClashControls({
                 key={pkt.id}
                 type="button"
                 onClick={() => onLaunchPacket(pkt.id)}
-                className={`group flex w-full items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                className={`group flex w-full items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 ${
                   isActive
-                    ? 'border-violet-400/60 bg-violet-500/15 text-slate-100'
-                    : 'border-slate-800/90 bg-[#0E1525] text-slate-200 hover:border-slate-600 hover:bg-[#131D33]'
+                    ? 'border-violet-400 bg-violet-50/80 text-slate-900'
+                    : 'border-slate-200 bg-slate-50/60 text-slate-800 hover:border-slate-300 hover:bg-white'
                 }`}
               >
                 <div className="flex min-w-0 items-start gap-2.5">
                   <span
-                    className="mt-0.5 shrink-0 text-slate-400 group-hover:text-violet-300"
+                    className={`mt-0.5 shrink-0 ${
+                      isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-violet-600'
+                    }`}
                     aria-hidden="true"
                   >
                     {pkt.icon === 'google' && <Chrome className="h-4 w-4" />}
@@ -268,18 +270,20 @@ export function ClashControls({
                     {pkt.icon === 'lan' && <Smartphone className="h-4 w-4" />}
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium leading-snug">{pkt.title}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                    <div className="text-[13px] font-medium leading-snug text-slate-900">
+                      {pkt.title}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-600">
                       {pkt.target}
                     </div>
-                    <div className="mt-1 text-[11px] leading-snug text-slate-400">
+                    <div className="mt-1 text-[11px] leading-snug text-slate-500">
                       {pkt.hint}
                     </div>
                   </div>
                 </div>
                 <Send
                   className={`mt-1 h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${
-                    isActive ? 'text-violet-300' : 'text-slate-500 group-hover:text-slate-300'
+                    isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-700'
                   }`}
                   aria-hidden="true"
                 />

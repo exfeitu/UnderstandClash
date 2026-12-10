@@ -657,7 +657,7 @@ export default function App() {
   }, [mode, dualSim, dualStep, dualConfig, clashSim, clashStep, clashConfig]);
 
   return (
-    <div className="min-h-screen bg-[#F3F7FC] text-slate-900">
+    <div className="min-h-screen bg-[#F5F7FA] text-slate-900">
       <TopBar
         activeView={activeView}
         onViewChange={setActiveView}
@@ -670,30 +670,32 @@ export default function App() {
         onResetLab={handleResetLab}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-4 px-3 py-3 sm:px-6 sm:py-4">
-        {syncNotice && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+      {syncNotice && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
             <span>{syncNotice}</span>
             <button
               type="button"
               onClick={() => setSyncNotice(null)}
-              className="shrink-0 text-[11px] font-semibold text-amber-800 hover:underline"
+              className="shrink-0 font-medium text-amber-800 hover:underline"
             >
               知道了
             </button>
           </div>
-        )}
+        </div>
+      )}
 
-        {activeView === 'packet-3d' && (
+      {activeView === 'packet-3d' ? (
+        <main className="w-full">
           <PacketLifecycle3D
             dualConfig={dualConfig}
             clashConfig={clashConfig}
             onOpen2DLabs={() => setActiveView('labs')}
           />
-        )}
-
-        {activeView === 'dashboard' && (
-          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+        </main>
+      ) : (
+        <main className="mx-auto max-w-[1440px] space-y-4 px-3 py-4 sm:px-6">
+          {activeView === 'dashboard' && (
             <MasteryDashboard
               summary={dashboardSummary}
               graduation={graduationReadiness}
@@ -702,22 +704,18 @@ export default function App() {
               onOpenGraph={() => setActiveView('graph')}
               onOpenLabs={() => setActiveView('labs')}
             />
-          </div>
-        )}
+          )}
 
-        {activeView === 'graph' && (
-          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+          {activeView === 'graph' && (
             <DependencyGraphView
               progressMap={progressMap}
               selectedNodeId={selectedNodeId}
               onSelectNode={setSelectedNodeId}
               onOpenStudyNode={handleOpenStudyNode}
             />
-          </div>
-        )}
+          )}
 
-        {activeView === 'study' && (
-          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+          {activeView === 'study' && (
             <NodeStudyWorkspace
               node={selectedNode}
               progress={selectedNodeProgress}
@@ -730,54 +728,53 @@ export default function App() {
               onOpenKnowledgeTopic={handleInspectTopic}
               onBackToDashboard={() => setActiveView('dashboard')}
             />
-          </div>
-        )}
+          )}
 
-        {activeView === 'labs' && (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
-            {/* Lab Sub-Mode Switcher (Dual-NIC vs Clash Core) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0B111E] px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-100">
-                  交互式网络底层与 Clash / Mihomo 原理实验室
-                </h2>
-                <p className="text-xs text-slate-400">
-                  配合九大知识阶段动手验证：点击拓扑节点或规则即可展开小白原理与 Go 核心源码剖析。
-                </p>
-              </div>
-              <div
-                role="tablist"
-                aria-label="实验室模式切换"
-                className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#0F1624] p-1 sm:flex sm:w-auto"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'dual-nic'}
-                  onClick={() => handleModeChange('dual-nic')}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    mode === 'dual-nic'
-                      ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
-                      : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
-                  }`}
+          {activeView === 'labs' && (
+            <div className="space-y-4">
+              {/* Lab Sub-Mode Switcher (Dual-NIC vs Clash Core) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    交互式网络底层与 Clash / Mihomo 原理实验室
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    配合九大知识阶段动手验证：点击拓扑节点或规则即可展开小白原理与 Go 核心源码剖析。
+                  </p>
+                </div>
+                <div
+                  role="tablist"
+                  aria-label="实验室模式切换"
+                  className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 sm:flex sm:w-auto"
                 >
-                  模式一：物理双网卡与纯净内网
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'clash'}
-                  onClick={() => handleModeChange('clash')}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    mode === 'clash'
-                      ? 'bg-violet-500/20 text-violet-200 ring-1 ring-inset ring-violet-400/40'
-                      : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
-                  }`}
-                >
-                  模式二：Clash 虚拟网卡与全链路透视
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'dual-nic'}
+                    onClick={() => handleModeChange('dual-nic')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      mode === 'dual-nic'
+                        ? 'bg-white text-sky-700 shadow-xs ring-1 ring-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    模式一：物理双网卡与纯净内网
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'clash'}
+                    onClick={() => handleModeChange('clash')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      mode === 'clash'
+                        ? 'bg-white text-violet-700 shadow-xs ring-1 ring-violet-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    模式二：Clash 虚拟网卡与全链路透视
+                  </button>
+                </div>
               </div>
-            </div>
 
             <GuidedLabBar
               mode={mode}
@@ -911,7 +908,8 @@ export default function App() {
             )}
           </div>
         )}
-      </main>
+        </main>
+      )}
 
       {/* Slide-over Beginner & Go Source-Code Knowledge Drawer */}
       <KnowledgeDrawer

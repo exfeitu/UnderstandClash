@@ -17,34 +17,34 @@ export const STATUS_VISUALS: Record<
   { text: string; border: string; bg: string; bar: string }
 > = {
   not_started: {
-    text: 'text-slate-400',
-    border: 'border-slate-700/80',
-    bg: 'bg-[#101829]',
-    bar: 'bg-slate-600',
+    text: 'text-slate-500',
+    border: 'border-slate-200',
+    bg: 'bg-white',
+    bar: 'bg-slate-300',
   },
   learning: {
-    text: 'text-sky-300',
-    border: 'border-sky-500/45',
-    bg: 'bg-[#0E1E34]',
-    bar: 'bg-sky-400',
+    text: 'text-sky-700',
+    border: 'border-sky-300',
+    bg: 'bg-sky-50/75',
+    bar: 'bg-sky-600',
   },
   pending_verification: {
-    text: 'text-amber-300',
-    border: 'border-amber-500/45',
-    bg: 'bg-[#261B0D]',
-    bar: 'bg-amber-400',
+    text: 'text-amber-800',
+    border: 'border-amber-300',
+    bg: 'bg-amber-50/75',
+    bar: 'bg-amber-500',
   },
   mastered: {
-    text: 'text-emerald-300',
-    border: 'border-emerald-500/50',
-    bg: 'bg-[#0C211C]',
-    bar: 'bg-emerald-400',
+    text: 'text-emerald-700',
+    border: 'border-emerald-300',
+    bg: 'bg-emerald-50/75',
+    bar: 'bg-emerald-600',
   },
   needs_review: {
-    text: 'text-rose-300',
-    border: 'border-rose-500/50',
-    bg: 'bg-[#28111B]',
-    bar: 'bg-rose-400',
+    text: 'text-rose-700',
+    border: 'border-rose-300',
+    bg: 'bg-rose-50/75',
+    bar: 'bg-rose-600',
   },
 };
 
@@ -85,13 +85,13 @@ export function MasteryLevelLabel({ level }: { level: MasteryLevel }) {
   const meta = MASTERY_LEVEL_META[level];
   const color =
     level === 'complete'
-      ? 'text-emerald-300'
+      ? 'text-emerald-700'
       : level === 'proficient'
-        ? 'text-sky-300'
+        ? 'text-sky-700'
         : level === 'deep'
-          ? 'text-violet-300'
+          ? 'text-violet-700'
           : level === 'initial'
-            ? 'text-amber-300'
+            ? 'text-amber-700'
             : 'text-slate-500';
 
   return <span className={`text-xs font-semibold ${color}`}>{meta.label}</span>;

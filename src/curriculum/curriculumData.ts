@@ -288,6 +288,156 @@ matched.sort((a, b) => {
       '请完整解释当 NAS (192.168.50.10) 发往公网的数据包到达双网卡笔记本后，内核在“默认关闭转发”与“开启 ICS”两种状态下分别执行的处理步骤，并说明 SNAT 在回包路径上的必要性。',
     diagramOrTracePrompt: '画出 NAS -> Eth -> [Kernel Forwarding Gate + SNAT] -> Wi-Fi -> Router 的源/目 IP 改写过程。',
   },
+  {
+    id: 'ipv6-global-unicast',
+    stageId: 1,
+    title: 'IPv6 128 位地址、40 字节定长首部与去 NAT 端到端路由',
+    shortTitle: 'IPv6 与去 NAT',
+    prerequisites: ['tcp-ip'],
+    graphCol: 1,
+    graphRow: 0,
+    learningGoals: [
+      '掌握 IPv6 40 字节定长首部与 IPv4 20 字节首部的三大核心结构差异（0x86DD、Hop Limit、废除 L3 校验和）',
+      '理解家庭设备如何通过 SLAAC / DHCPv6-PD 直接分得 2000::/3 全球唯一公网单播 IPv6 地址',
+      '能讲清为什么 IPv6 经过家庭路由器时不需要 SNAT，且配合防火墙放行即可省去内网穿透',
+    ],
+    conceptSummary:
+      'IPv6 将地址从 32 位扩展到 128 位（约 3.4×10³⁸ 个地址），让家里每台电脑和 NAS 都能直接拥有全球可路由的公网 IPv6。它用 40 字节定长首部取代 IPv4 可变首部、用 ICMPv6 NDP 取代 ARP 广播、并彻底取消 L3 首部校验和，使骨干路由器仅需将 Hop Limit 减 1 即可高速转发，实现真正的端到端零 NAT 通信。',
+    analogy:
+      'IPv4 地址紧缺，整栋小区只能共用一个大门口收发室（NAT）靠分机号转寄；IPv6 给地球上每一粒沙子都发了全球唯一门牌号，快递员直接按 128 位地址送到你书房电脑门口，不再需要收发室改写寄件人！',
+    mechanismSteps: [
+      '运营商通过 DHCPv6-PD 给家庭路由器下发一个 `/56` 或 `/60` 公网 IPv6 前缀，路由器再通过 RA/SLAAC 给书房电脑分配全球单播地址（如 `240b:10:8a40:100::105`）。',
+      '电脑发送数据包时，L2 以太网帧的 EtherType 写入 `0x86DD`（IPv4 为 `0x0800`），并通过 ICMPv6 NDP 获取网关 MAC。',
+      '家庭主路由查 128 位 IPv6 路由表，不做任何 SNAT/PAT 地址转换，仅把 Hop Limit 减 1（无需重算 L3 校验和！）后直发运营商。',
+      '目标服务器直接看到你电脑的真实公网 IPv6；若在家庭路由防火墙放行对应入站端口，公网设备可直接访问家里 NAS。',
+    ],
+    docs: [
+      {
+        title: 'RFC 8200: Internet Protocol, Version 6 (IPv6) Specification',
+        source: 'IETF RFC',
+        url: 'https://datatracker.ietf.org/doc/html/rfc8200',
+        whyRead: 'IPv6 定长 40 字节首部、Hop Limit 与取消 L3 校验和的权威标准规范。',
+      },
+    ],
+    caseTitle: '为什么家里开启 IPv6 后，在 3D 实验室里过主路由器时源 IP 纹丝不动？',
+    caseScenario:
+      '书房电脑持有全球单播地址 `240b:10:8a40:100::105` 访问 `ipv6.google.com`。',
+    caseResolution:
+      '因为全球 IPv6 地址充足且全局唯一可路由，家庭主路由只做纯三层转发 + 状态防火墙检查，完全不需要做 SNAT 伪装。',
+    probingQuestions: [
+      '为什么 IPv6 敢把 IPv4 里的 L3 首部校验和（RFC 1071）彻底删掉？这给核心路由器带来了什么好处？',
+      '家里电脑拿到公网 IPv6 后，是不是就等于完全暴露在公网没有安全防护了？（提示：区分 NAT 与有状态防火墙）',
+    ],
+    commonMisconceptions: [
+      {
+        misconception: '以为没有 NAT 的 IPv6 就一定不安全，或者以为 IPv6 还是靠 ARP 广播找网关 MAC。',
+        correction: '保护内网安全的是路由器的「有状态防火墙（默认拦截外部主动入站）」而非 NAT；另外 IPv6 已彻底取消 ARP 广播，改用基于 ICMPv6 组播的 NDP 邻居发现协议。',
+      },
+    ],
+    assessmentTask:
+      '请对比 IPv4 (20B) 与 IPv6 (40B) 首部字节结构差异，解释 EtherType 0x86DD、Hop Limit、废除 L3 校验和以及去 NAT 对端到端通信与内网直连的意义。',
+    diagramOrTracePrompt: '画出 IPv6 40 字节固定首部字段布局，并标注 PC -> Router (无 NAT) -> Server 的源/目地址变化。',
+  },
+  {
+    id: 'nat-pat-cgnat',
+    stageId: 1,
+    title: 'NAT / PAT 端口地址转换、双层 CGNAT 与四种 NAT 类型',
+    shortTitle: 'NAT 与 CGNAT',
+    prerequisites: ['ip-routing', 'nat-ics'],
+    graphCol: 2,
+    graphRow: 0,
+    learningGoals: [
+      '分清 SNAT、DNAT、PAT (NAPT 端口复用) 与 Conntrack 五元组状态映射表的完整工作流程',
+      '认出运营商级大内网 CGNAT 网段 (`100.64.0.0/10`, RFC 6598)，理解 NAT444 双层地址转换',
+      '区分 Full-Cone、Restricted Cone、Port-Restricted Cone 与 Symmetric 对称型 NAT 对游戏联机与 P2P 的影响',
+    ],
+    conceptSummary:
+      '为了延缓 IPv4 地址枯竭，家庭路由器使用 PAT（同时改写源 IP 与源端口）让多台内网设备共享 1 个 WAN IP；而运营商在局端又叠加了一层 CGNAT（给家庭路由下发 `100.64.x.x` 私有地址，再把几百户复用到同一个公网 IPv4），形成双层 NAT (NAT444)。只有内网先主动出站写下 Conntrack 映射，回包才能通过 DNAT 进来。',
+    analogy:
+      '家里路由像公司前台（把员工分机转成公司总机号码），运营商 CGNAT 像整栋写字楼的统一总机（把几十家公司再合成一个对外电话）；外人只打总机号不报登记过的回拨分机，前台根本不知道转给谁。',
+    mechanismSteps: [
+      '内网电脑 `192.168.1.105:54218` 发包出网，抵达家庭主路由。',
+      '第一层 PAT：主路由将源地址改写为 WAN 口 CGNAT 地址 `100.64.12.88:38412`，登记 Conntrack 映射表 #1，TTL 减 1 并重算 RFC 1071 校验和。',
+      '第二层 CGNAT：运营商 BNG 将 `100.64.12.88:38412` 再次改写为共享公网 `126.158.42.19:61042`，登记映射表 #2 并重算校验和。',
+      '回包到达 `126.158.42.19:61042` 时，依次命中 CGNAT 与家庭路由的反向状态表执行 DNAT，精准还原回 `192.168.1.105:54218`；未经出站登记的陌生入站包会被直接丢弃！',
+    ],
+    docs: [
+      {
+        title: 'RFC 6598: IANA-Reserved IPv4 Prefix for Shared Address Space (100.64.0.0/10)',
+        source: 'IETF RFC',
+        url: 'https://datatracker.ietf.org/doc/html/rfc6598',
+        whyRead: '认识运营商级 CGNAT 专用保留网段，学会一眼判断自家宽带是否为真公网 IP。',
+      },
+    ],
+    caseTitle: '路由器后台显示 WAN IP 是 `100.64.12.88`，为什么配了端口转发外面还是连不上家里 NAS？',
+    caseScenario:
+      '你在家用 OpenWrt 上配好了 8080 端口转发给 NAS，但在外用手机访问却始终超时。',
+    caseResolution:
+      '`100.64.0.0/10` 是运营商 CGNAT 私有地址，你的宽带处于双层 NAT (NAT444) 之下！你在家里路由器开的端口转发只能穿过第一层家庭 NAT，外部流量在运营商第二层 CGNAT 就被直接拦截了。',
+    probingQuestions: [
+      '为什么说我们日常家庭路由器做的严格来说叫 PAT (NAPT) 而不是纯一对一 SNAT？如果只改 IP 不改源端口会发生什么冲突？',
+      '为什么遇到 Symmetric（对称型）NAT 时，传统的 STUN P2P 打洞往往会失败？',
+    ],
+    commonMisconceptions: [
+      {
+        misconception: '以为只要路由器 WAN 口不是 `192.168.x.x` 就一定是独立公网 IP。',
+        correction: '`100.64.0.0/10` (RFC 6598) 与 `10.0.0.0/8` 同样是运营商大内网 CGNAT 地址，只有与公网测速网站查到的 IP 完全一致才是真公网 IPv4。',
+      },
+    ],
+    assessmentTask:
+      '请写出数据包从 `192.168.1.105:54218` 经过家庭主路由 PAT 与运营商 CGNAT 抵达公网服务器的两次五元组改写过程，并解释回程 DNAT 如何还原以及外部主动连接为何失败。',
+    diagramOrTracePrompt: '画出 NAT444 双层转换表：LAN(192.168.1.105:54218) <-> CGNAT WAN(100.64.12.88:38412) <-> Public(126.158.42.19:61042)。',
+  },
+  {
+    id: 'nat-traversal-frp-stun',
+    stageId: 1,
+    title: '内网穿透原理：FRP 反向隧道、STUN UDP 打洞与 IPv6 直连对比',
+    shortTitle: '内网穿透原理',
+    prerequisites: ['nat-pat-cgnat', 'ipv6-global-unicast'],
+    graphCol: 2,
+    graphRow: 1,
+    learningGoals: [
+      '吃透 FRP / Cloudflare Tunnel 反向代理穿透的“内网主动出站建长连接 + 公网复用隧道反向回推”机制',
+      '理解 STUN + UDP Hole Punching (Tailscale / ZeroTier / WebRTC) 如何借助公网协调服务器实现 P2P 直连打洞',
+      '能在工程实战中准确选型：有公网 IPv6 直连 vs P2P 打洞 (STUN/ICE) vs 中转隧道 (FRP/DERP/TURN)',
+    ],
+    conceptSummary:
+      '内网穿透的本质不是“强行砸穿防火墙”，而是巧妙利用 NAT 允许内网主动出站的规则：要么由内网机器主动连向公网中转 VPS 建立持久反向隧道（FRP / Cloudflare Tunnel / Tailscale DERP，穿透率 100% 但吃中转带宽），要么双方先向公网 STUN 报备外网 IP:端口并同时互发 UDP 包在各自 NAT 打出合法状态洞（P2P 打洞，低延迟不走中转，但受限于对称型 NAT）。',
+    analogy:
+      '房子反锁了外人进不来（双层 NAT），但屋里的人可以随时往外打电话（出站连接）。FRP 就是屋里 NAS 主动打给公网接线员保持不断线，外面的人打给接线员就能通过这根已经接通的电话线和屋里 NAS 实时对话！',
+    mechanismSteps: [
+      '阶段 1（内网主动出站打通状态表）：家庭 NAS 运行 `frpc` 主动发起 TCP 长连接到公网 VPS `frps (45.77.120.88:7000)`，沿途在家庭 NAT 与运营商 CGNAT 留下合法的双向 Conntrack 映射。',
+      '阶段 2（公网请求复用隧道回流）：外部用户访问公网 `45.77.120.88:8080`，`frps` 将数据封装进已建好的长连接反向发回东京。',
+      '阶段 3（逐级反向 DNAT 入户）：回流包命中运营商 CGNAT 映射 #2 与家庭主路由映射 #1，被合法放行并 DNAT 还原送达内网 NAS (`192.168.50.10`)，`frpc` 解封装交给本地 Web/SMB 服务。',
+      '对比方案：若两边 NAT 非对称型，Tailscale/WebRTC 会通过 STUN 交换公网端口后同时互发 UDP 探测包实现 P2P 直连打洞；若有公网 IPv6 + 防火墙放行端口，则连打洞和中转都不需要！',
+    ],
+    docs: [
+      {
+        title: 'Tailscale Blog: How NAT Traversal Works (STUN, Hole Punching & DERP)',
+        source: 'Tailscale Engineering',
+        url: 'https://tailscale.com/blog/how-nat-traversal-works',
+        whyRead: '全网最透彻的 NAT 穿透工程指南，从防火墙状态表一路讲到打洞与中继。',
+      },
+    ],
+    caseTitle: '没有公网 IPv4、宽带又在运营商 CGNAT 后面，怎么稳定远程访问家里 NAS？',
+    caseScenario:
+      '家里 NAS 位于 `192.168.50.10`，上游经过 OpenWrt + 运营商 CGNAT 两级 NAT，人在公司想高速访问家里服务。',
+    caseResolution:
+      '首选检查双端是否有公网 IPv6（放行防火墙后直连满速）；其次使用 Tailscale/ZeroTier 尝试 STUN UDP 打洞 P2P 直连（打不通时自动降级 DERP 中继）；若需暴露公开网页服务则部署 FRP 或 Cloudflare Tunnel 反向隧道穿透。',
+    probingQuestions: [
+      '在 FRP 内网穿透过程中，为什么家庭路由器和运营商 CGNAT 不会拦截 `frps` 发回来的外部用户请求？',
+      'FRP 反向代理穿透、STUN UDP 打洞与 IPv6 直连这三种方案，各自在延迟、带宽成本和穿透成功率上有什么权衡？',
+    ],
+    commonMisconceptions: [
+      {
+        misconception: '以为内网穿透是利用了路由器漏洞把防火墙攻破了。',
+        correction: '所有正规内网穿透（FRP、Cloudflare Tunnel、Tailscale、WebRTC）都完全遵守 NAT 状态机规则——本质是“内网主动出站建立 Conntrack 映射，再复用该合法双向通道回传数据”。',
+      },
+    ],
+    assessmentTask:
+      '请分阶段写出 FRP 内网穿透穿越「家庭 NAT + 运营商 CGNAT」访问内网 NAS 的完整数据包路径（含两次 SNAT 建连与两次反向 DNAT 回流），并与 STUN UDP 打洞和 IPv6 直连做工程对比。',
+    diagramOrTracePrompt: '画出 Phase 1 (NAS frpc -> NAT1 -> CGNAT -> VPS frps 建隧道) 与 Phase 2 (外部用户 -> frps -> 反向 DNAT -> NAS) 的双向时序图。',
+  },
 
   // ===================== 阶段 2：网络代理技术 =====================
   {

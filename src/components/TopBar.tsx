@@ -1,10 +1,5 @@
 import {
-  BookOpenCheck,
-  Box,
   Cloud,
-  Compass,
-  FlaskConical,
-  GitBranch,
   LogIn,
   LogOut,
   RotateCcw,
@@ -28,13 +23,12 @@ const NAV_ITEMS: Array<{
   id: AppView;
   label: string;
   shortLabel: string;
-  icon: typeof Compass;
 }> = [
-  { id: 'packet-3d', label: '3D 数据包透视', shortLabel: '3D透视', icon: Box },
-  { id: 'labs', label: '2D 拓扑与抓包台', shortLabel: '抓包台', icon: FlaskConical },
-  { id: 'dashboard', label: '掌握度总览', shortLabel: '总览', icon: Compass },
-  { id: 'graph', label: '知识依赖图谱', shortLabel: '图谱', icon: GitBranch },
-  { id: 'study', label: '10 步深度学习', shortLabel: '学习', icon: BookOpenCheck },
+  { id: 'packet-3d', label: '3D 地球仪透视', shortLabel: '3D透视' },
+  { id: 'labs', label: '2D 抓包台', shortLabel: '抓包台' },
+  { id: 'dashboard', label: '掌握度总览', shortLabel: '总览' },
+  { id: 'graph', label: '知识图谱', shortLabel: '图谱' },
+  { id: 'study', label: '深度学习', shortLabel: '学习' },
 ];
 
 export function TopBar({
@@ -49,44 +43,50 @@ export function TopBar({
   onResetLab,
 }: TopBarProps) {
   return (
-    <header className="z-30 border-b border-[#D6E2F0] bg-white/95 shadow-xs md:sticky md:top-0">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-6">
-        {/* Zone 1: Brand Title */}
-        <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-          <h1 className="truncate whitespace-nowrap text-[15px] font-bold tracking-tight text-slate-900 sm:text-base">
+    <header className="z-30 border-b border-slate-200 bg-white md:sticky md:top-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 px-3 sm:px-5 lg:h-12 lg:flex-nowrap">
+        {/* Zone 1: Quiet Brand Wordmark (single line, zero attached badge pills) */}
+        <div className="flex h-11 min-w-0 shrink-0 items-center lg:h-12">
+          <h1 className="truncate whitespace-nowrap text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
             Clash 与真实网络 3D 实验室
           </h1>
-          <span className="hidden rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 xl:inline">
-            已掌握 {masteredCount}/{totalNodes}
-          </span>
         </div>
 
-        {/* Zone 3: Cloud Sync / Lab Reset */}
-        <div className="flex shrink-0 items-center gap-2 lg:order-3">
+        {/* Zone 3: Inline Mastery Fraction + Quiet Sync Action */}
+        <div className="flex h-11 shrink-0 items-center gap-3 lg:order-3 lg:h-12">
+          <span
+            className="hidden font-mono text-[11px] text-slate-500 xl:inline"
+            title="当前知识节点掌握进度"
+          >
+            掌握 {masteredCount}/{totalNodes}
+          </span>
+
           {activeView === 'labs' && onResetLab && (
             <button
               type="button"
               onClick={onResetLab}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
             >
               <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span className="hidden sm:inline">重置实验</span>
+              <span className="hidden sm:inline">重置</span>
             </button>
           )}
 
           {userDisplayName ? (
-            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
+            <div className="flex items-center gap-2 text-xs text-slate-700">
               <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-              <span className="hidden max-w-[96px] truncate sm:inline">{userDisplayName}</span>
+              <span className="hidden max-w-[96px] truncate font-medium sm:inline">
+                {userDisplayName}
+              </span>
               <button
                 type="button"
                 onClick={onSignOut}
                 title="退出 Google 账号"
                 aria-label="退出 Google 账号"
-                className="ml-1 inline-flex items-center gap-1 text-slate-600 hover:text-slate-900"
+                className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="text-[11px]">退出</span>
+                <span>退出</span>
               </button>
             </div>
           ) : (
@@ -94,21 +94,21 @@ export function TopBar({
               type="button"
               disabled={authLoading}
               onClick={onSignIn}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-50"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
             >
               <LogIn className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-              <span>{authLoading ? '同步中...' : 'Google 云端同步'}</span>
+              <span>{authLoading ? '同步中...' : '云端同步'}</span>
             </button>
           )}
         </div>
 
-        {/* Zone 2: 5 Primary Platform Views */}
+        {/* Zone 2: Minimalist Hairline Tab Strip (zero pill islands, clear bottom indicator) */}
         <nav
           aria-label="主导航切换"
           role="tablist"
-          className="grid w-full grid-cols-5 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1 lg:order-2 lg:flex lg:w-auto lg:items-center"
+          className="flex w-full items-stretch justify-between border-t border-slate-100 lg:order-2 lg:h-12 lg:w-auto lg:justify-start lg:gap-1 lg:border-t-0"
         >
-          {NAV_ITEMS.map(({ id, label, shortLabel, icon: Icon }) => {
+          {NAV_ITEMS.map(({ id, label, shortLabel }) => {
             const active = activeView === id;
             return (
               <button
@@ -117,19 +117,20 @@ export function TopBar({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onViewChange(id)}
-                className={`inline-flex shrink-0 items-center justify-center gap-1.5 truncate whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 sm:px-2.5 ${
+                className={`relative inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap px-2 text-xs font-medium transition-colors sm:px-3 lg:h-12 lg:flex-none ${
                   active
-                    ? id === 'packet-3d'
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : id === 'labs'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                    ? 'text-slate-950 font-semibold'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
                 <span className="sm:hidden">{shortLabel}</span>
                 <span className="hidden sm:inline">{label}</span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-sky-600"
+                  />
+                )}
               </button>
             );
           })}

@@ -62,7 +62,6 @@ function buildEdgePath(fromId: DualNicNodeId, toId: DualNicNodeId): string {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
 
-  // Smooth horizontal-first Bezier curve
   if (Math.abs(dy) < 25) {
     return `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
   }
@@ -114,16 +113,16 @@ export function DualNicTopology({
 
     if (isCurrent && tone) {
       const s = TONE_STYLES[tone];
-      return `${s.border} ${s.surface} shadow-[0_0_24px_-4px_var(--glow)] ring-1 ring-inset ring-white/15`;
+      return `${s.border} ${s.surface} shadow-md ring-2 ring-inset ring-white/80`;
     }
     if (isVisited && tone) {
       const s = TONE_STYLES[tone];
-      return `${s.border} bg-[#121B2E]`;
+      return `${s.border} bg-white shadow-xs`;
     }
     if (isOffline) {
-      return 'border-rose-500/35 bg-[#161018]/90 opacity-75';
+      return 'border-rose-300 bg-rose-50/70 opacity-85';
     }
-    return 'border-slate-700/80 bg-[#11192B]/95';
+    return 'border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]';
   };
 
   const showAlert =
@@ -131,29 +130,29 @@ export function DualNicTopology({
     (currentStep >= simulation.hops.length - 1 || simulation.alert.severity === 'danger');
 
   return (
-    <div className="rounded-xl border border-slate-800/90 bg-[#0B111E] p-4">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       {/* Header + Legend */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">
+          <h2 className="text-sm font-semibold text-slate-900">
             物理双网卡实时拓扑画布
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             点击图中任意设备或网卡卡片，随时查看大白话原理与底层机制
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-xs bg-sky-400" aria-hidden="true" />
+            <span className="h-2 w-4 rounded-xs bg-sky-600" aria-hidden="true" />
             安全外网
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-xs bg-emerald-400" aria-hidden="true" />
+            <span className="h-2 w-4 rounded-xs bg-emerald-600" aria-hidden="true" />
             纯净内网
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-xs bg-rose-400" aria-hidden="true" />
+            <span className="h-2 w-4 rounded-xs bg-rose-600" aria-hidden="true" />
             泄漏 / 拦截警告
           </span>
         </div>
@@ -165,22 +164,22 @@ export function DualNicTopology({
           role="alert"
           className={`mb-3 flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${
             simulation.alert.severity === 'danger'
-              ? 'border-rose-500/50 bg-rose-950/40 text-rose-100'
+              ? 'border-rose-200 bg-rose-50 text-rose-900'
               : simulation.alert.severity === 'warn'
-                ? 'border-amber-500/45 bg-amber-950/35 text-amber-100'
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
                 : simulation.alert.severity === 'success'
-                  ? 'border-emerald-500/45 bg-emerald-950/30 text-emerald-100'
-                  : 'border-sky-500/45 bg-sky-950/30 text-sky-100'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-sky-200 bg-sky-50 text-sky-900'
           }`}
         >
           {simulation.alert.severity === 'danger' ? (
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
           ) : simulation.alert.severity === 'warn' ? (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
           ) : simulation.alert.severity === 'success' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
           ) : (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />
           )}
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{simulation.alert.title}</p>
@@ -190,24 +189,24 @@ export function DualNicTopology({
       )}
 
       {/* Responsive Scrollable Stage */}
-      <div className="overflow-x-auto rounded-lg border border-slate-800/80 bg-[#080D18]">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-[#F8FAFC]">
         <div
           data-testid="dual-nic-topology"
           className="relative mx-auto min-w-[780px] aspect-[1000/510]"
           style={{
             backgroundImage:
-              'radial-gradient(rgba(148, 163, 184, 0.11) 1px, transparent 1px)',
+              'radial-gradient(rgba(148, 163, 184, 0.34) 1px, transparent 1px)',
             backgroundSize: '20px 20px',
           }}
         >
           {/* Laptop Boundary Container */}
           <div
-            className="pointer-events-none absolute rounded-xl border border-dashed border-slate-700/80 bg-[#0D1526]/45"
+            className="pointer-events-none absolute rounded-xl border border-dashed border-slate-300 bg-white/65"
             style={{ left: '2.2%', top: '5%', width: '48.8%', height: '90%' }}
           >
-            <div className="flex items-center justify-between px-3 py-2 text-[11px] text-slate-400">
-              <span className="font-medium text-slate-300">笔记本电脑 (Windows 双网卡主机)</span>
-              <span className="font-mono text-[10px] text-slate-400">
+            <div className="flex items-center justify-between px-3 py-2 text-[11px] text-slate-600">
+              <span className="font-medium text-slate-800">笔记本电脑 (Windows 双网卡主机)</span>
+              <span className="font-mono text-[10px] text-slate-500">
                 {config.icsEnabled ? 'ICS/网桥：已打通转发' : 'IP 转发：默认隔离'}
               </span>
             </div>
@@ -215,12 +214,12 @@ export function DualNicTopology({
 
           {/* Pure LAN Boundary Container */}
           <div
-            className="pointer-events-none absolute rounded-xl border border-dashed border-emerald-500/25 bg-emerald-950/10"
+            className="pointer-events-none absolute rounded-xl border border-dashed border-emerald-300/80 bg-emerald-50/45"
             style={{ left: '53%', top: '38%', width: '45.6%', height: '57%' }}
           >
             <div className="flex items-center justify-between px-3 py-1.5 text-[11px]">
-              <span className="font-medium text-emerald-300/90">家庭纯净内网隔离区</span>
-              <span className="font-mono text-[10px] text-emerald-400/75">
+              <span className="font-medium text-emerald-800">家庭纯净内网隔离区</span>
+              <span className="font-mono text-[10px] text-emerald-700">
                 192.168.50.0/24 · 子网 10.0.0.0/24
               </span>
             </div>
@@ -234,7 +233,7 @@ export function DualNicTopology({
           >
             <defs>
               <filter id="packetGlowDual" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="3.5" result="blur" />
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
@@ -250,7 +249,7 @@ export function DualNicTopology({
                   key={`${edge.from}-${edge.to}`}
                   d={d}
                   fill="none"
-                  stroke={edge.disabled ? 'rgba(244, 63, 94, 0.28)' : 'rgba(100, 116, 139, 0.35)'}
+                  stroke={edge.disabled ? 'rgba(225, 29, 72, 0.35)' : 'rgba(148, 163, 184, 0.65)'}
                   strokeWidth={edge.disabled ? 1.5 : 2}
                   strokeDasharray={edge.dashed ? '6 6' : undefined}
                 />
@@ -266,15 +265,15 @@ export function DualNicTopology({
                   width="68"
                   height="24"
                   rx="6"
-                  fill="#27111A"
-                  stroke="rgba(248, 113, 113, 0.55)"
+                  fill="#FFF1F2"
+                  stroke="#FDA4AF"
                   strokeWidth="1"
                 />
                 <text
                   x="0"
                   y="4"
                   textAnchor="middle"
-                  fill="#FDA4AF"
+                  fill="#BE123C"
                   fontSize="11"
                   fontFamily="var(--font-sans)"
                   fontWeight="600"
@@ -290,7 +289,7 @@ export function DualNicTopology({
                 <path
                   d="M 424 166 L 424 348"
                   fill="none"
-                  stroke="rgba(248, 113, 113, 0.55)"
+                  stroke="rgba(225, 29, 72, 0.65)"
                   strokeWidth="2"
                   strokeDasharray="5 5"
                   className="animate-dash-flow"
@@ -301,14 +300,14 @@ export function DualNicTopology({
                   width="80"
                   height="22"
                   rx="4"
-                  fill="#2A1219"
-                  stroke="rgba(248, 113, 113, 0.6)"
+                  fill="#FFF1F2"
+                  stroke="#FDA4AF"
                 />
                 <text
                   x="424"
                   y="261"
                   textAnchor="middle"
-                  fill="#FCA5A5"
+                  fill="#BE123C"
                   fontSize="10"
                   fontWeight="600"
                 >
@@ -330,14 +329,16 @@ export function DualNicTopology({
                     fill="none"
                     stroke={style.stroke}
                     strokeWidth={edge.isCurrent ? 3.5 : 2.5}
-                    strokeOpacity={edge.isCurrent ? 1 : 0.65}
+                    strokeOpacity={edge.isCurrent ? 1 : 0.7}
                     strokeDasharray="10 6"
                     className="animate-dash-flow"
                   />
                   {edge.isCurrent && (
                     <circle
-                      r="6.5"
+                      r="6"
                       fill={style.stroke}
+                      stroke="#FFFFFF"
+                      strokeWidth="1.5"
                       filter="url(#packetGlowDual)"
                     >
                       <animateMotion dur="1.1s" repeatCount="indefinite" path={d} />
@@ -349,29 +350,26 @@ export function DualNicTopology({
           </svg>
 
           {/* Node Cards */}
-          {/* 1. App */}
           <TopologyCard
             pos={NODE_POS.app}
             className={getNodeStyle('app')}
             selected={selectedTopicId === 'app'}
             onClick={() => onInspectTopic('app')}
-            icon={<AppWindow className="h-3.5 w-3.5 text-sky-300" />}
+            icon={<AppWindow className="h-3.5 w-3.5 text-sky-600" />}
             title="应用程序"
             subtitle="浏览器 / SSH"
           />
 
-          {/* 2. Windows Route Engine */}
           <TopologyCard
             pos={NODE_POS['route-engine']}
             className={getNodeStyle('route-engine')}
             selected={selectedTopicId === 'route-engine'}
             onClick={() => onInspectTopic('route-engine')}
-            icon={<Cpu className="h-3.5 w-3.5 text-indigo-300" />}
+            icon={<Cpu className="h-3.5 w-3.5 text-indigo-600" />}
             title="Windows 路由表"
             subtitle="最长前缀匹配 LPM"
           />
 
-          {/* 3. Wi-Fi NIC */}
           <TopologyCard
             pos={NODE_POS['nic-wifi']}
             className={getNodeStyle('nic-wifi', !config.wifiEnabled)}
@@ -379,9 +377,9 @@ export function DualNicTopology({
             onClick={() => onInspectTopic('nic-wifi')}
             icon={
               config.wifiEnabled ? (
-                <Wifi className="h-3.5 w-3.5 text-sky-400" />
+                <Wifi className="h-3.5 w-3.5 text-sky-600" />
               ) : (
-                <WifiOff className="h-3.5 w-3.5 text-rose-400" />
+                <WifiOff className="h-3.5 w-3.5 text-rose-600" />
               )
             }
             title="无线网卡 Wi-Fi"
@@ -389,13 +387,12 @@ export function DualNicTopology({
             meta={config.wifiEnabled ? 'GW .1.1 · M:25' : '无默认路由'}
           />
 
-          {/* 4. Ethernet NIC */}
           <TopologyCard
             pos={NODE_POS['nic-eth']}
             className={getNodeStyle('nic-eth')}
             selected={selectedTopicId === 'nic-eth'}
             onClick={() => onInspectTopic('nic-eth')}
-            icon={<Cable className="h-3.5 w-3.5 text-emerald-400" />}
+            icon={<Cable className="h-3.5 w-3.5 text-emerald-600" />}
             title="有线网卡 Eth"
             subtitle="192.168.50.100"
             meta={
@@ -406,57 +403,52 @@ export function DualNicTopology({
             metaTone={config.ethGatewayEnabled ? 'danger' : 'safe'}
           />
 
-          {/* 5. Internet */}
           <TopologyCard
             pos={NODE_POS.internet}
             className={getNodeStyle('internet')}
             selected={selectedTopicId === 'internet'}
             onClick={() => onInspectTopic('internet')}
-            icon={<Globe className="h-3.5 w-3.5 text-sky-400" />}
+            icon={<Globe className="h-3.5 w-3.5 text-sky-600" />}
             title="互联网 (公网)"
             subtitle="baidu.com · 110.242.68.66"
           />
 
-          {/* 6. Home Switch */}
           <TopologyCard
             pos={NODE_POS.switch}
             className={getNodeStyle('switch')}
             selected={selectedTopicId === 'switch'}
             onClick={() => onInspectTopic('switch')}
-            icon={<Network className="h-3.5 w-3.5 text-emerald-400" />}
+            icon={<Network className="h-3.5 w-3.5 text-emerald-600" />}
             title="内网交换机"
             subtitle="192.168.50.0/24"
           />
 
-          {/* 7. NAS */}
           <TopologyCard
             pos={NODE_POS.nas}
             className={getNodeStyle('nas')}
             selected={selectedTopicId === 'nas'}
             onClick={() => onInspectTopic('nas')}
-            icon={<HardDrive className="h-3.5 w-3.5 text-emerald-300" />}
+            icon={<HardDrive className="h-3.5 w-3.5 text-emerald-600" />}
             title="家庭 NAS"
             subtitle="192.168.50.10"
           />
 
-          {/* 8. LAN Router */}
           <TopologyCard
             pos={NODE_POS.router}
             className={getNodeStyle('router')}
             selected={selectedTopicId === 'router'}
             onClick={() => onInspectTopic('router')}
-            icon={<Router className="h-3.5 w-3.5 text-emerald-300" />}
+            icon={<Router className="h-3.5 w-3.5 text-emerald-600" />}
             title="内网路由器"
             subtitle="192.168.50.1"
           />
 
-          {/* 9. Subnet Server */}
           <TopologyCard
             pos={NODE_POS.subnet}
             className={getNodeStyle('subnet')}
             selected={selectedTopicId === 'subnet'}
             onClick={() => onInspectTopic('subnet')}
-            icon={<Server className="h-3.5 w-3.5 text-teal-300" />}
+            icon={<Server className="h-3.5 w-3.5 text-teal-600" />}
             title="实验室子网"
             subtitle="10.0.0.5"
           />
@@ -464,9 +456,9 @@ export function DualNicTopology({
           {/* Active Packet Callout Chip floating near active node */}
           {activeHop && (
             <div
-              className={`pointer-events-none absolute z-20 -translate-x-1/2 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap shadow-lg ${
+              className={`pointer-events-none absolute z-20 -translate-x-1/2 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap bg-white/95 shadow-md ${
                 TONE_STYLES[activeHop.tone].border
-              } bg-[#0B1222]/95 ${TONE_STYLES[activeHop.tone].text}`}
+              } ${TONE_STYLES[activeHop.tone].text}`}
               style={{
                 left: `${Math.min(Math.max(NODE_POS[activeHop.nodeId].x / 10, 14), 84)}%`,
                 top: `${
@@ -513,8 +505,8 @@ function TopologyCard({
       type="button"
       onClick={onClick}
       aria-label={`查看节点“${title}”的详细原理`}
-      className={`group absolute z-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-lg border px-2.5 py-2 text-left transition-all duration-150 hover:z-20 hover:border-sky-400/80 hover:shadow-lg focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-sky-400 ${className} ${
-        selected ? 'ring-2 ring-sky-400' : ''
+      className={`group absolute z-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-lg border px-2.5 py-2 text-left transition-all duration-150 hover:z-20 hover:border-sky-400 hover:shadow-md focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-sky-500 ${className} ${
+        selected ? 'ring-2 ring-sky-500' : ''
       }`}
       style={{
         left: `${(pos.x / 1000) * 100}%`,
@@ -528,19 +520,19 @@ function TopologyCard({
           <span className="shrink-0" aria-hidden="true">
             {icon}
           </span>
-          <span className="whitespace-nowrap text-[11.5px] font-semibold text-slate-100">
+          <span className="whitespace-nowrap text-[11.5px] font-semibold text-slate-900">
             {title}
           </span>
         </div>
-        <span className="shrink-0 text-[9px] text-slate-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        <span className="shrink-0 text-[9px] text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
           原理
         </span>
       </div>
-      <div className="mt-1 truncate font-mono text-[10px] text-slate-400">{subtitle}</div>
+      <div className="mt-1 truncate font-mono text-[10px] text-slate-500">{subtitle}</div>
       {meta && (
         <div
           className={`mt-0.5 truncate font-mono text-[10px] font-medium ${
-            metaTone === 'danger' ? 'text-rose-300' : 'text-emerald-300/90'
+            metaTone === 'danger' ? 'text-rose-700' : 'text-emerald-700'
           }`}
         >
           {meta}

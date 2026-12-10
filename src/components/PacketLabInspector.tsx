@@ -95,35 +95,35 @@ const LAYER_THEME: Record<
 > = {
   L2: {
     label: 'L2 以太网帧',
-    barBg: 'bg-teal-500/25 border-teal-400/40 text-teal-200',
-    text: 'text-teal-300',
-    byteBg: 'bg-teal-500/10 text-teal-200/85 hover:bg-teal-500/25',
-    byteActive: 'bg-teal-400 text-slate-950 font-bold ring-1 ring-teal-200',
-    border: 'border-teal-500/35',
+    barBg: 'bg-teal-50 border-teal-200 text-teal-800',
+    text: 'text-teal-700',
+    byteBg: 'bg-teal-50 text-teal-800 hover:bg-teal-100',
+    byteActive: 'bg-teal-600 text-white font-bold ring-1 ring-teal-300',
+    border: 'border-teal-200',
   },
   L3: {
     label: 'L3 IPv4 网络层',
-    barBg: 'bg-sky-500/25 border-sky-400/40 text-sky-200',
-    text: 'text-sky-300',
-    byteBg: 'bg-sky-500/10 text-sky-200/85 hover:bg-sky-500/25',
-    byteActive: 'bg-sky-400 text-slate-950 font-bold ring-1 ring-sky-200',
-    border: 'border-sky-500/35',
+    barBg: 'bg-sky-50 border-sky-200 text-sky-800',
+    text: 'text-sky-700',
+    byteBg: 'bg-sky-50 text-sky-800 hover:bg-sky-100',
+    byteActive: 'bg-sky-600 text-white font-bold ring-1 ring-sky-300',
+    border: 'border-sky-200',
   },
   L4: {
     label: 'L4 传输层',
-    barBg: 'bg-violet-500/25 border-violet-400/40 text-violet-200',
-    text: 'text-violet-300',
-    byteBg: 'bg-violet-500/10 text-violet-200/85 hover:bg-violet-500/25',
-    byteActive: 'bg-violet-400 text-slate-950 font-bold ring-1 ring-violet-200',
-    border: 'border-violet-500/35',
+    barBg: 'bg-violet-50 border-violet-200 text-violet-800',
+    text: 'text-violet-700',
+    byteBg: 'bg-violet-50 text-violet-800 hover:bg-violet-100',
+    byteActive: 'bg-violet-600 text-white font-bold ring-1 ring-violet-300',
+    border: 'border-violet-200',
   },
   L7: {
     label: 'L7 应用载荷',
-    barBg: 'bg-emerald-500/25 border-emerald-400/40 text-emerald-200',
-    text: 'text-emerald-300',
-    byteBg: 'bg-emerald-500/10 text-emerald-200/85 hover:bg-emerald-500/25',
-    byteActive: 'bg-emerald-400 text-slate-950 font-bold ring-1 ring-emerald-200',
-    border: 'border-emerald-500/35',
+    barBg: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+    text: 'text-emerald-700',
+    byteBg: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+    byteActive: 'bg-emerald-600 text-white font-bold ring-1 ring-emerald-300',
+    border: 'border-emerald-200',
   },
 };
 
@@ -150,10 +150,6 @@ function formatBinaryByte(b: number): string {
   return `${raw.slice(0, 4)} ${raw.slice(4)}`;
 }
 
-/**
- * Renders a 32-bit dotted IPv4 binary string with the first `prefixLength` bits highlighted
- * so learners can literally SEE Longest Prefix Match at the bit level.
- */
 function BinaryPrefixHighlight({
   binaryDotted,
   prefixLength,
@@ -164,7 +160,7 @@ function BinaryPrefixHighlight({
   matched: boolean;
 }) {
   if (binaryDotted === '无效 IPv4') {
-    return <span className="font-mono text-[11px] text-rose-400">{binaryDotted}</span>;
+    return <span className="font-mono text-[11px] text-rose-700">{binaryDotted}</span>;
   }
 
   let bitCount = 0;
@@ -174,7 +170,7 @@ function BinaryPrefixHighlight({
       {parts.map((ch, idx) => {
         if (ch === '.') {
           return (
-            <span key={idx} className="text-slate-600">
+            <span key={idx} className="text-slate-300">
               .
             </span>
           );
@@ -187,9 +183,9 @@ function BinaryPrefixHighlight({
             className={
               inPrefix
                 ? matched
-                  ? 'font-semibold text-emerald-300'
-                  : 'font-semibold text-amber-300'
-                : 'text-slate-500'
+                  ? 'font-semibold text-emerald-700'
+                  : 'font-semibold text-amber-700'
+                : 'text-slate-400'
             }
           >
             {ch}
@@ -232,13 +228,13 @@ function HexWireViewer({
   const inspectedByte = frame.bytes[inspectedByteIndex] ?? 0;
 
   return (
-    <div className="rounded-lg border border-slate-800/90 bg-[#070B14]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2 text-[11px]">
-        <div className="flex items-center gap-2 font-medium text-slate-300">
-          <Binary className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
+        <div className="flex items-center gap-2 font-medium text-slate-800">
+          <Binary className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
           <span>原始线缆字节流 (Hex + ASCII · {frame.bytes.length} Bytes)</span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
           {frame.layers.map((layer) => (
             <span key={layer.id} className={`inline-flex items-center gap-1 ${LAYER_THEME[layer.id].text}`}>
               <span className="font-mono font-semibold">{layer.id}</span>
@@ -249,10 +245,10 @@ function HexWireViewer({
       </div>
 
       {/* Synchronized 16-Byte Hex + ASCII Dump */}
-      <div className={`overflow-x-auto px-2.5 py-2 font-mono tabular-nums ${compact ? 'text-[11px]' : 'text-xs'}`}>
+      <div className={`overflow-x-auto bg-[#FAFCFF] px-2.5 py-2 font-mono tabular-nums ${compact ? 'text-[11px]' : 'text-xs'}`}>
         <div className="min-w-[540px] space-y-0.5">
           {/* Column Header */}
-          <div className="flex items-center gap-2 border-b border-slate-800/70 pb-1 text-[10px] text-slate-500">
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-1 text-[10px] text-slate-500">
             <span className="w-10 shrink-0">偏移</span>
             <div className="grid flex-1 grid-cols-[repeat(8,minmax(0,1fr))_8px_repeat(8,minmax(0,1fr))] gap-0.5 text-center">
               {Array.from({ length: 8 }, (_, i) => (
@@ -271,7 +267,7 @@ function HexWireViewer({
             const rowBytes = frame.bytes.slice(base, base + 16);
             return (
               <div key={base} className="flex items-center gap-2 py-0.5">
-                <span className="w-10 shrink-0 select-none text-[11px] text-slate-500">
+                <span className="w-10 shrink-0 select-none text-[11px] text-slate-400">
                   {base.toString(16).toUpperCase().padStart(4, '0')}
                 </span>
 
@@ -328,7 +324,7 @@ function HexWireViewer({
                 </div>
 
                 {/* 16 ASCII Chars */}
-                <div className="flex w-[128px] shrink-0 items-center border-l border-slate-800/80 pl-2">
+                <div className="flex w-[128px] shrink-0 items-center border-l border-slate-200 pl-2">
                   {rowBytes.map((b, colIdx) => {
                     const idx = base + colIdx;
                     const layerId = findLayerForByte(frame, idx);
@@ -351,8 +347,8 @@ function HexWireViewer({
                           isHighlighted
                             ? `${LAYER_THEME[layerId].byteActive} rounded-[2px]`
                             : b >= 0x20 && b <= 0x7e
-                              ? 'text-slate-200 hover:text-sky-300'
-                              : 'text-slate-600'
+                              ? 'text-slate-800 hover:text-sky-700'
+                              : 'text-slate-300'
                         }`}
                       >
                         {byteToAscii(b)}
@@ -367,29 +363,29 @@ function HexWireViewer({
       </div>
 
       {/* Live Single-Byte Bit Decoder Readout */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-[#0B111E] px-3 py-1.5 font-mono text-[11px] tabular-nums text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] tabular-nums text-slate-600">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <span className="text-slate-400">
-            选中字节偏移 <strong className="text-slate-100">0x{inspectedByteIndex.toString(16).toUpperCase().padStart(2, '0')}</strong> ({inspectedByteIndex})
+          <span className="text-slate-500">
+            选中字节偏移 <strong className="text-slate-900">0x{inspectedByteIndex.toString(16).toUpperCase().padStart(2, '0')}</strong> ({inspectedByteIndex})
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-300" aria-hidden="true">·</span>
           <span>
-            Hex <strong className="text-sky-300">0x{byteToHex(inspectedByte)}</strong>
+            Hex <strong className="text-sky-700">0x{byteToHex(inspectedByte)}</strong>
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-300" aria-hidden="true">·</span>
           <span>
-            Dec <strong className="text-slate-100">{inspectedByte}</strong>
+            Dec <strong className="text-slate-900">{inspectedByte}</strong>
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-300" aria-hidden="true">·</span>
           <span>
-            Bin <strong className="text-emerald-300">{formatBinaryByte(inspectedByte)}</strong>
+            Bin <strong className="text-emerald-700">{formatBinaryByte(inspectedByte)}</strong>
           </span>
-          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-300" aria-hidden="true">·</span>
           <span>
-            ASCII <strong className="text-amber-300">{byteToAscii(inspectedByte)}</strong>
+            ASCII <strong className="text-amber-700">{byteToAscii(inspectedByte)}</strong>
           </span>
         </div>
-        <span className="font-sans text-[11px] text-slate-400">
+        <span className="font-sans text-[11px] text-slate-500">
           点击任意字节或左侧字段即可双向高亮定位
         </span>
       </div>
@@ -407,13 +403,11 @@ export function PacketLabInspector({
   onTabChange,
   onLaunchDefaultPacket,
 }: PacketLabInspectorProps) {
-  // Dissector selection state
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>('l3.dstIp');
   const [hoveredFieldId, setHoveredFieldId] = useState<string | null>(null);
   const [selectedByteIndex, setSelectedByteIndex] = useState<number | null>(null);
   const [layerFilter, setLayerFilter] = useState<PacketLayerId | 'ALL'>('ALL');
 
-  // Sandbox crafting state
   const [sandboxDraft, setSandboxDraft] = useState<PacketDraft>(() =>
     currentFrame?.draft
       ? { ...currentFrame.draft, tcpFlags: { ...currentFrame.draft.tcpFlags } }
@@ -426,7 +420,6 @@ export function PacketLabInspector({
   const [sandboxByteIndex, setSandboxByteIndex] = useState<number | null>(null);
   const [highlightedControl, setHighlightedControl] = useState<string | null>(null);
 
-  // Sync default sandbox draft when switching lab modes if user hasn't explicitly crafted yet
   useEffect(() => {
     if (currentFrame?.draft) {
       setSandboxDraft({ ...currentFrame.draft, tcpFlags: { ...currentFrame.draft.tcpFlags } });
@@ -436,7 +429,6 @@ export function PacketLabInspector({
     }
   }, [mode]);
 
-  // Reset byte selection when frame length changes dramatically
   useEffect(() => {
     if (currentFrame && selectedFieldId && !currentFrame.fields.some((f) => f.id === selectedFieldId)) {
       setSelectedFieldId(currentFrame.fields[0]?.id ?? null);
@@ -590,30 +582,30 @@ export function PacketLabInspector({
   const verdictStyle =
     sandboxVerdict.severity === 'danger'
       ? {
-          wrap: 'border-rose-500/45 bg-rose-950/35 text-rose-100',
-          icon: <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />,
+          wrap: 'border-rose-200 bg-rose-50 text-rose-950',
+          icon: <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />,
           label: '内核/安全拦截',
-          labelClass: 'text-rose-300',
+          labelClass: 'text-rose-700',
         }
       : sandboxVerdict.severity === 'warn'
         ? {
-            wrap: 'border-amber-500/45 bg-amber-950/30 text-amber-100',
-            icon: <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />,
+            wrap: 'border-amber-200 bg-amber-50 text-amber-950',
+            icon: <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />,
             label: '异常警告',
-            labelClass: 'text-amber-300',
+            labelClass: 'text-amber-800',
           }
         : sandboxVerdict.severity === 'proxy'
           ? {
-              wrap: 'border-violet-500/45 bg-violet-950/35 text-violet-100',
-              icon: <ShieldCheck className="h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />,
+              wrap: 'border-violet-200 bg-violet-50 text-violet-950',
+              icon: <ShieldCheck className="h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />,
               label: 'Clash 代理接管',
-              labelClass: 'text-violet-300',
+              labelClass: 'text-violet-700',
             }
           : {
-              wrap: 'border-emerald-500/45 bg-emerald-950/30 text-emerald-100',
-              icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />,
+              wrap: 'border-emerald-200 bg-emerald-50 text-emerald-950',
+              icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />,
               label: '路由放行正常',
-              labelClass: 'text-emerald-300',
+              labelClass: 'text-emerald-700',
             };
 
   const tcpFlagsByte = encodeTcpFlagsByte(sandboxDraft.tcpFlags);
@@ -621,25 +613,25 @@ export function PacketLabInspector({
   return (
     <section
       aria-label="数据包层级交互解剖与发包沙盒"
-      className="rounded-xl border border-slate-800/90 bg-[#0E1525]"
+      className="rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
     >
       {/* Top Workbench Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Layers className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-100">
+            <Layers className="h-4 w-4 text-sky-600" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-slate-900">
               数据包字节级解剖台与交互式篡改沙盒
             </h3>
-            <span className="text-xs text-slate-500" aria-hidden="true">·</span>
-            <span className="font-mono text-xs text-slate-400">
+            <span className="text-xs text-slate-300" aria-hidden="true">·</span>
+            <span className="font-mono text-xs text-slate-500">
               L2 Ethernet / L3 IPv4 (RFC 1071) / L4 TCP·UDP / L7 SNI·DNS
             </span>
           </div>
           {currentFrame && activeTab === 'inspect' && (
-            <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+            <p className="font-mono text-[11px] tabular-nums text-slate-500">
               {currentFrame.summary} · IPv4 校验和{' '}
-              <span className={currentFrame.ipv4ChecksumValid ? 'text-emerald-300' : 'text-rose-400'}>
+              <span className={currentFrame.ipv4ChecksumValid ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>
                 {currentFrame.ipv4ChecksumHex} {currentFrame.ipv4ChecksumValid ? '✓ 有效' : '✗ 错误'}
               </span>
             </p>
@@ -650,7 +642,7 @@ export function PacketLabInspector({
         <div
           role="tablist"
           aria-label="数据包工作台切换"
-          className="flex items-center rounded-lg border border-slate-800 bg-[#090E1A] p-0.5"
+          className="flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5"
         >
           <button
             type="button"
@@ -659,8 +651,8 @@ export function PacketLabInspector({
             onClick={() => onTabChange('inspect')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'inspect'
-                ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-sky-700 shadow-xs ring-1 ring-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Binary className="h-3.5 w-3.5" aria-hidden="true" />
@@ -673,8 +665,8 @@ export function PacketLabInspector({
             onClick={() => onTabChange('sandbox')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'sandbox'
-                ? 'bg-amber-500/20 text-amber-200 ring-1 ring-inset ring-amber-400/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-amber-800 shadow-xs ring-1 ring-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
@@ -687,12 +679,12 @@ export function PacketLabInspector({
       {activeTab === 'inspect' && (
         <div className="p-4">
           {!currentFrame ? (
-            <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-slate-800 bg-[#090E1A] p-4 sm:flex-row sm:items-center">
+            <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center">
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-200">
+                <p className="text-sm font-medium text-slate-900">
                   当前尚未捕获数据包帧
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600">
                   点击上方任意场景发射测试数据包，即可逐跳查看完整以太网帧、IPv4 头部、RFC 1071 校验和与 16 进制线缆字节；或直接进入沙盒手动构造数据包。
                 </p>
               </div>
@@ -701,7 +693,7 @@ export function PacketLabInspector({
                   <button
                     type="button"
                     onClick={onLaunchDefaultPacket}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100"
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     立即发射示例包抓包
@@ -710,7 +702,7 @@ export function PacketLabInspector({
                 <button
                   type="button"
                   onClick={() => onTabChange('sandbox')}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/45 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
                 >
                   <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
                   直接打开篡改沙盒
@@ -721,10 +713,10 @@ export function PacketLabInspector({
             <div className="space-y-3.5">
               {/* Hop-to-Hop Mutation Diff Strip */}
               {diffs.length > 0 && (
-                <div className="rounded-lg border border-amber-500/35 bg-[#19150C] px-3.5 py-2.5">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/75 px-3.5 py-2.5">
                   <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-200">
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                       本跳相比上一跳发生了 {diffs.length} 处协议字段改写（点击定位字节）
                     </span>
                   </div>
@@ -738,12 +730,12 @@ export function PacketLabInspector({
                           setSelectedFieldId(d.fieldId);
                         }}
                         title={d.reason}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-[#0E1117] px-2.5 py-1 text-left text-[11px] text-slate-200 transition-colors hover:border-amber-400/70 hover:bg-amber-500/15"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2.5 py-1 text-left text-[11px] text-slate-800 transition-colors hover:border-amber-400 hover:bg-amber-50"
                       >
                         <span className={`font-semibold ${LAYER_THEME[d.layer].text}`}>{d.fieldName}</span>
                         <span className="font-mono text-slate-400 line-through">{d.before}</span>
-                        <ArrowRight className="h-3 w-3 text-amber-400" aria-hidden="true" />
-                        <span className="font-mono font-semibold text-amber-200">{d.after}</span>
+                        <ArrowRight className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                        <span className="font-mono font-semibold text-amber-800">{d.after}</span>
                       </button>
                     ))}
                   </div>
@@ -753,14 +745,14 @@ export function PacketLabInspector({
               {/* Proportional Protocol Layer Stack Bar */}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-400">
+                  <span className="text-slate-500">
                     协议分层封装结构（点击分层筛选字段 · TUN 模式下无 L2 以太网帧头，首字节直接为 0x45）
                   </span>
                   {layerFilter !== 'ALL' && (
                     <button
                       type="button"
                       onClick={() => setLayerFilter('ALL')}
-                      className="text-[11px] text-sky-300 hover:underline"
+                      className="text-[11px] font-medium text-sky-700 hover:underline"
                     >
                       显示全部层级
                     </button>
@@ -781,7 +773,7 @@ export function PacketLabInspector({
                         style={{ flexGrow: pct }}
                         className={`min-w-[112px] rounded-md border px-2.5 py-1.5 text-left transition-all ${
                           LAYER_THEME[layer.id].barBg
-                        } ${isFocused ? 'ring-2 ring-slate-100/80' : 'opacity-90 hover:opacity-100'}`}
+                        } ${isFocused ? 'ring-2 ring-slate-900/20' : 'opacity-90 hover:opacity-100'}`}
                       >
                         <div className="flex items-center justify-between gap-1 text-[11px] font-semibold">
                           <span>{LAYER_THEME[layer.id].label}</span>
@@ -798,7 +790,7 @@ export function PacketLabInspector({
               <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
                 {/* Left: Interactive Protocol Field Tree */}
                 <div className="space-y-2.5 lg:col-span-6">
-                  <div className="max-h-[340px] divide-y divide-slate-800/70 overflow-y-auto rounded-lg border border-slate-800/90 bg-[#090E1A]">
+                  <div className="max-h-[340px] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white">
                     {visibleFields.map((field) => {
                       const isActive = effectiveInspectFieldId === field.id;
                       const isMutated = diffFieldIds.has(field.id);
@@ -814,7 +806,7 @@ export function PacketLabInspector({
                             setSelectedByteIndex(field.byteStart);
                           }}
                           className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left transition-colors ${
-                            isActive ? 'bg-slate-800/85' : 'hover:bg-slate-900/80'
+                            isActive ? 'bg-sky-50/85' : 'hover:bg-slate-50'
                           }`}
                         >
                           <div className="min-w-0 space-y-0.5">
@@ -822,18 +814,18 @@ export function PacketLabInspector({
                               <span className={`font-mono text-[11px] font-semibold ${LAYER_THEME[field.layer].text}`}>
                                 {field.layer}
                               </span>
-                              <span className="font-medium text-slate-100">{field.name}</span>
+                              <span className="font-medium text-slate-900">{field.name}</span>
                               {isMutated && (
-                                <span className="text-[11px] font-semibold text-amber-300">
+                                <span className="text-[11px] font-semibold text-amber-700">
                                   · 本跳已改写
                                 </span>
                               )}
                             </div>
-                            <p className="truncate font-mono text-xs text-slate-300 tabular-nums">
+                            <p className="truncate font-mono text-xs tabular-nums text-slate-600">
                               {field.valueDisplay}
                             </p>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
                             [{field.byteStart}..{byteEnd}]
                           </span>
                         </button>
@@ -843,21 +835,21 @@ export function PacketLabInspector({
 
                   {/* Active Field Bit-Level Deep Dive Card */}
                   {inspectedField && (
-                    <div className={`rounded-lg border ${LAYER_THEME[inspectedField.layer].border} bg-[#0B111E] p-3`}>
+                    <div className={`rounded-lg border ${LAYER_THEME[inspectedField.layer].border} bg-slate-50/75 p-3`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs">
                           <span className={`font-mono font-semibold ${LAYER_THEME[inspectedField.layer].text}`}>
                             {inspectedField.layer}
                           </span>
-                          <span className="font-semibold text-slate-100">{inspectedField.name}</span>
-                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                          <span className="font-semibold text-slate-900">{inspectedField.name}</span>
+                          <span className="font-mono text-[11px] tabular-nums text-slate-500">
                             偏移 {inspectedField.byteStart} · 长度 {inspectedField.byteLength}B
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => importCurrentHopToSandbox(inspectedField.editableKey)}
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-500/25"
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-100"
                         >
                           <Edit3 className="h-3 w-3" aria-hidden="true" />
                           带入沙盒修改此包
@@ -865,17 +857,17 @@ export function PacketLabInspector({
                       </div>
 
                       {inspectedField.bitDetail && (
-                        <p className="mt-1.5 overflow-x-auto rounded bg-[#070B14] px-2.5 py-1 font-mono text-[11px] text-emerald-300 tabular-nums">
+                        <p className="mt-1.5 overflow-x-auto rounded border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] tabular-nums text-emerald-700">
                           {inspectedField.bitDetail}
                         </p>
                       )}
 
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                         {inspectedField.explanation}
                       </p>
 
                       {currentFrame.draft.kernelNote && (
-                        <p className="mt-1.5 border-t border-slate-800/80 pt-1.5 text-[11px] text-sky-300">
+                        <p className="mt-1.5 border-t border-slate-200 pt-1.5 text-[11px] text-sky-700">
                           内核批注：{currentFrame.draft.kernelNote}
                         </p>
                       )}
@@ -908,14 +900,14 @@ export function PacketLabInspector({
       {activeTab === 'sandbox' && (
         <div className="space-y-4 p-4">
           {/* Quick Experiment Presets */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-[#090E1A] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="mr-1 font-medium text-slate-400">一键构造实验包：</span>
+              <span className="mr-1 font-medium text-slate-600">一键构造实验包：</span>
               {currentFrame && (
                 <button
                   type="button"
                   onClick={() => applySandboxPreset('from-hop')}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#131C2F] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                 >
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   同步当前跳
@@ -924,21 +916,21 @@ export function PacketLabInspector({
               <button
                 type="button"
                 onClick={() => applySandboxPreset('ttl-zero')}
-                className="rounded-md border border-rose-500/40 bg-rose-500/12 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
+                className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
               >
                 TTL=0 超时丢包
               </button>
               <button
                 type="button"
                 onClick={() => applySandboxPreset('bad-checksum')}
-                className="rounded-md border border-rose-500/40 bg-rose-500/12 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
+                className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
               >
                 破坏 IPv4 校验和
               </button>
               <button
                 type="button"
                 onClick={() => applySandboxPreset('tcp-rst')}
-                className="rounded-md border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
               >
                 TCP RST 复位包
               </button>
@@ -947,14 +939,14 @@ export function PacketLabInspector({
                   <button
                     type="button"
                     onClick={() => applySandboxPreset('fakeip')}
-                    className="rounded-md border border-violet-500/40 bg-violet-500/12 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:bg-violet-500/20"
+                    className="rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-medium text-violet-700 hover:bg-violet-100"
                   >
                     Fake-IP 198.18.0.11
                   </button>
                   <button
                     type="button"
                     onClick={() => applySandboxPreset('anti-loop')}
-                    className="rounded-md border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
                   >
                     防环路 Socket 出站
                   </button>
@@ -963,25 +955,25 @@ export function PacketLabInspector({
                 <button
                   type="button"
                   onClick={() => applySandboxPreset('subnet-10')}
-                  className="rounded-md border border-sky-500/40 bg-sky-500/12 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+                  className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-100"
                 >
                   私网 10.0.0.5 静态路由
                 </button>
               )}
             </div>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-slate-500">
               实时联动当前{mode === 'clash' ? '模式二 Clash 配置' : '模式一双网卡路由配置'}
             </span>
           </div>
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
             {/* Left 5 Cols: Interactive Field Crafter */}
-            <div className="space-y-3 rounded-lg border border-slate-800/90 bg-[#090E1A] p-3.5 lg:col-span-5">
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 lg:col-span-5">
               {/* L2 Encapsulation Toggle */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-teal-300">L2 链路层封装</span>
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-medium text-teal-700">L2 链路层封装</span>
+                  <span className="font-mono text-[11px] text-slate-500">
                     {sandboxDraft.hasEthernet ? '首字节为 Dst MAC (14B)' : '首字节 0x45 (纯 L3 TUN)'}
                   </span>
                 </div>
@@ -994,8 +986,8 @@ export function PacketLabInspector({
                     }}
                     className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       sandboxDraft.hasEthernet
-                        ? 'border-teal-400/50 bg-teal-500/20 text-teal-100'
-                        : 'border-slate-800 bg-[#0E1525] text-slate-400 hover:text-slate-200'
+                        ? 'border-teal-300 bg-teal-50 text-teal-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Ethernet II (+14B)
@@ -1008,8 +1000,8 @@ export function PacketLabInspector({
                     }}
                     className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       !sandboxDraft.hasEthernet
-                        ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
-                        : 'border-slate-800 bg-[#0E1525] text-slate-400 hover:text-slate-200'
+                        ? 'border-sky-300 bg-sky-50 text-sky-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Raw TUN L3 (0B L2)
@@ -1020,33 +1012,33 @@ export function PacketLabInspector({
               {/* L3 Src IP & Dst IP */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium text-sky-300">L3 源 IP (Src IP)</span>
+                  <span className="text-xs font-medium text-sky-700">L3 源 IP (Src IP)</span>
                   <input
                     type="text"
                     value={sandboxDraft.srcIp}
                     onFocus={() => setSandboxFieldId('l3.srcIp')}
                     onChange={(e) => updateDraft({ srcIp: e.target.value })}
-                    className={`w-full rounded-md border bg-[#0E1525] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:outline-none ${
+                    className={`w-full rounded-md border bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:outline-none ${
                       isValidIpv4(sandboxDraft.srcIp)
-                        ? 'border-slate-700 focus:border-sky-400'
-                        : 'border-rose-500 text-rose-200'
+                        ? 'border-slate-200 focus:border-sky-500'
+                        : 'border-rose-400 text-rose-700'
                     }`}
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium text-sky-300">L3 目的 IP (Dst IP · LPM 依据)</span>
+                  <span className="text-xs font-medium text-sky-700">L3 目的 IP (Dst IP · LPM 依据)</span>
                   <input
                     type="text"
                     value={sandboxDraft.dstIp}
                     onFocus={() => setSandboxFieldId('l3.dstIp')}
                     onChange={(e) => updateDraft({ dstIp: e.target.value })}
-                    className={`w-full rounded-md border bg-[#0E1525] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:outline-none ${
+                    className={`w-full rounded-md border bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:outline-none ${
                       highlightedControl === 'dstIp'
                         ? 'border-amber-400 ring-1 ring-amber-400/50'
                         : isValidIpv4(sandboxDraft.dstIp)
-                          ? 'border-slate-700 focus:border-sky-400'
-                          : 'border-rose-500 text-rose-200'
+                          ? 'border-slate-200 focus:border-sky-500'
+                          : 'border-rose-400 text-rose-700'
                     }`}
                   />
                 </label>
@@ -1066,8 +1058,8 @@ export function PacketLabInspector({
                       }}
                       className={`rounded border px-1.5 py-0.5 font-mono transition-colors ${
                         sandboxDraft.dstIp === ip
-                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                          : 'border-slate-800 bg-[#0E1525] text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                          ? 'border-sky-300 bg-sky-50 text-sky-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
                       }`}
                     >
                       {ip}
@@ -1080,22 +1072,22 @@ export function PacketLabInspector({
               <div
                 className={`space-y-1.5 rounded-md border p-2.5 ${
                   highlightedControl === 'ttl'
-                    ? 'border-amber-400/70 bg-amber-500/10'
-                    : 'border-slate-800/80 bg-[#0D1322]'
+                    ? 'border-amber-400 bg-amber-50/70'
+                    : 'border-slate-200 bg-white'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="sandbox-ttl-slider" className="font-medium text-sky-300">
+                  <label htmlFor="sandbox-ttl-slider" className="font-medium text-sky-700">
                     IPv4 生存时间 (TTL)
                   </label>
                   <div className="flex items-center gap-2">
                     <span
                       className={`font-mono font-semibold tabular-nums ${
                         sandboxDraft.ttl === 0
-                          ? 'text-rose-400'
+                          ? 'text-rose-700'
                           : sandboxDraft.ttl === 1
-                            ? 'text-amber-300'
-                            : 'text-emerald-300'
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
                       }`}
                     >
                       TTL: {sandboxDraft.ttl} hops
@@ -1106,7 +1098,7 @@ export function PacketLabInspector({
                         updateDraft({ ttl: 0 });
                         setSandboxFieldId('l3.ttl');
                       }}
-                      className="rounded border border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 hover:border-rose-400/60 hover:text-rose-200"
+                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 hover:border-rose-300 hover:text-rose-700"
                     >
                       0
                     </button>
@@ -1116,7 +1108,7 @@ export function PacketLabInspector({
                         updateDraft({ ttl: 1 });
                         setSandboxFieldId('l3.ttl');
                       }}
-                      className="rounded border border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 hover:border-amber-400/60 hover:text-amber-200"
+                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 hover:border-amber-300 hover:text-amber-800"
                     >
                       1
                     </button>
@@ -1126,7 +1118,7 @@ export function PacketLabInspector({
                         updateDraft({ ttl: 64 });
                         setSandboxFieldId('l3.ttl');
                       }}
-                      className="rounded border border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 hover:border-emerald-400/60 hover:text-emerald-200"
+                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
                     >
                       64
                     </button>
@@ -1143,14 +1135,14 @@ export function PacketLabInspector({
                     updateDraft({ ttl: Number(e.target.value) });
                     setSandboxFieldId('l3.ttl');
                   }}
-                  className="h-1.5 w-full cursor-pointer accent-sky-400"
+                  className="h-1.5 w-full cursor-pointer accent-sky-600"
                 />
               </div>
 
               {/* L4 Protocol & Ports */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1">
-                  <span className="text-xs font-medium text-violet-300">L4 协议</span>
+                  <span className="text-xs font-medium text-violet-700">L4 协议</span>
                   <div className="grid grid-cols-2 gap-1">
                     {(['TCP', 'UDP'] as const).map((proto) => (
                       <button
@@ -1162,8 +1154,8 @@ export function PacketLabInspector({
                         }}
                         className={`rounded-md border py-1.5 font-mono text-xs font-medium transition-colors ${
                           sandboxDraft.protocol === proto
-                            ? 'border-violet-400/50 bg-violet-500/20 text-violet-100'
-                            : 'border-slate-800 bg-[#0E1525] text-slate-400 hover:text-slate-200'
+                            ? 'border-violet-300 bg-violet-50 text-violet-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {proto}
@@ -1173,7 +1165,7 @@ export function PacketLabInspector({
                 </div>
 
                 <label className="space-y-1">
-                  <span className="text-xs font-medium text-violet-300">源端口</span>
+                  <span className="text-xs font-medium text-violet-700">源端口</span>
                   <input
                     type="number"
                     min={1}
@@ -1181,12 +1173,12 @@ export function PacketLabInspector({
                     value={sandboxDraft.srcPort}
                     onFocus={() => setSandboxFieldId('l4.srcPort')}
                     onChange={(e) => updateDraft({ srcPort: Number(e.target.value) || 1 })}
-                    className="w-full rounded-md border border-slate-700 bg-[#0E1525] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums focus:border-violet-400 focus:outline-none"
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-violet-500 focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-xs font-medium text-violet-300">目的端口</span>
+                  <span className="text-xs font-medium text-violet-700">目的端口</span>
                   <input
                     type="number"
                     min={1}
@@ -1194,7 +1186,7 @@ export function PacketLabInspector({
                     value={sandboxDraft.dstPort}
                     onFocus={() => setSandboxFieldId('l4.dstPort')}
                     onChange={(e) => updateDraft({ dstPort: Number(e.target.value) || 1 })}
-                    className="w-full rounded-md border border-slate-700 bg-[#0E1525] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums focus:border-violet-400 focus:outline-none"
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-violet-500 focus:outline-none"
                   />
                 </label>
               </div>
@@ -1216,8 +1208,8 @@ export function PacketLabInspector({
                     }}
                     className={`rounded border px-1.5 py-0.5 font-mono transition-colors ${
                       sandboxDraft.dstPort === item.port
-                        ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-                        : 'border-slate-800 bg-[#0E1525] text-slate-400 hover:border-slate-600'
+                        ? 'border-violet-300 bg-violet-50 text-violet-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                     }`}
                   >
                     {item.label}
@@ -1227,10 +1219,10 @@ export function PacketLabInspector({
 
               {/* TCP Flag Bit Toggles */}
               {sandboxDraft.protocol === 'TCP' && (
-                <div className="space-y-1.5 rounded-md border border-slate-800/80 bg-[#0D1322] p-2.5">
+                <div className="space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                    <span className="font-medium text-violet-300">TCP 控制标志位寄存器 (Offset +13)</span>
-                    <span className="font-mono text-[11px] text-emerald-300 tabular-nums">
+                    <span className="font-medium text-violet-700">TCP 控制标志位寄存器 (Offset +13)</span>
+                    <span className="font-mono text-[11px] tabular-nums text-emerald-700">
                       0b{tcpFlagsByte.toString(2).padStart(8, '0')} = 0x{byteToHex(tcpFlagsByte)}
                     </span>
                   </div>
@@ -1253,9 +1245,9 @@ export function PacketLabInspector({
                           className={`rounded border py-1 text-center font-mono text-[11px] font-semibold transition-colors ${
                             active
                               ? f.key === 'rst'
-                                ? 'border-rose-400/70 bg-rose-500/25 text-rose-100'
-                                : 'border-violet-400/70 bg-violet-500/25 text-violet-100'
-                              : 'border-slate-800 bg-[#090E1A] text-slate-500 hover:text-slate-300'
+                                ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                : 'border-violet-300 bg-violet-50 text-violet-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           {f.label}
@@ -1263,7 +1255,7 @@ export function PacketLabInspector({
                       );
                     })}
                   </div>
-                  <p className="font-mono text-[10px] text-slate-400">
+                  <p className="font-mono text-[10px] text-slate-500">
                     当前组合：{formatTcpFlags(sandboxDraft.tcpFlags)}
                   </p>
                 </div>
@@ -1272,14 +1264,14 @@ export function PacketLabInspector({
               {/* L7 Payload Type & Domain / SNI */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="space-y-1">
-                  <span className="text-xs font-medium text-emerald-300">L7 载荷类型</span>
+                  <span className="text-xs font-medium text-emerald-700">L7 载荷类型</span>
                   <select
                     value={sandboxDraft.l7Type}
                     onChange={(e) => {
                       updateDraft({ l7Type: e.target.value as PacketDraft['l7Type'] });
                       setSandboxFieldId('l7.domain');
                     }}
-                    className="w-full rounded-md border border-slate-700 bg-[#0E1525] px-2 py-1.5 text-xs text-slate-100 focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                   >
                     <option value="TLS_CLIENT_HELLO">TLS ClientHello (明文 SNI)</option>
                     <option value="HTTP_CONNECT">HTTP CONNECT (:7890)</option>
@@ -1292,21 +1284,21 @@ export function PacketLabInspector({
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-xs font-medium text-emerald-300">域名 / SNI / QNAME</span>
+                  <span className="text-xs font-medium text-emerald-700">域名 / SNI / QNAME</span>
                   <input
                     type="text"
                     value={sandboxDraft.domain}
                     onFocus={() => setSandboxFieldId('l7.domain')}
                     onChange={(e) => updateDraft({ domain: e.target.value })}
                     placeholder="google.com"
-                    className="w-full rounded-md border border-slate-700 bg-[#0E1525] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                   />
                 </label>
               </div>
 
               {/* Fault Injection & Anti-Loop Flags */}
-              <div className="space-y-2 border-t border-slate-800/80 pt-2.5 text-xs">
-                <label className="flex cursor-pointer items-start gap-2 text-slate-200">
+              <div className="space-y-2 border-t border-slate-200 pt-2.5 text-xs">
+                <label className="flex cursor-pointer items-start gap-2 text-slate-700">
                   <input
                     type="checkbox"
                     checked={Boolean(sandboxDraft.corruptChecksum)}
@@ -1314,7 +1306,7 @@ export function PacketLabInspector({
                       updateDraft({ corruptChecksum: e.target.checked });
                       setSandboxFieldId('l3.checksum');
                     }}
-                    className="mt-0.5 h-3.5 w-3.5 accent-rose-500"
+                    className="mt-0.5 h-3.5 w-3.5 accent-rose-600"
                   />
                   <span>
                     故意破坏 IPv4 首部校验和（异或翻转低 8 位，验证 RFC 1071 硬件静默丢包）
@@ -1322,15 +1314,15 @@ export function PacketLabInspector({
                 </label>
 
                 {mode === 'clash' && (
-                  <label className="flex cursor-pointer items-start gap-2 text-slate-200">
+                  <label className="flex cursor-pointer items-start gap-2 text-slate-700">
                     <input
                       type="checkbox"
                       checked={Boolean(sandboxDraft.socketBoundToPhysNic)}
                       onChange={(e) => updateDraft({ socketBoundToPhysNic: e.target.checked })}
-                      className="mt-0.5 h-3.5 w-3.5 accent-emerald-500"
+                      className="mt-0.5 h-3.5 w-3.5 accent-emerald-600"
                     />
                     <span>
-                      Socket 绑定物理网卡（<code className="font-mono text-emerald-300">SO_BINDTODEVICE</code> 防环路跳过 TUN 路由）
+                      Socket 绑定物理网卡（<code className="font-mono text-emerald-700">SO_BINDTODEVICE</code> 防环路跳过 TUN 路由）
                     </span>
                   </label>
                 )}
@@ -1347,13 +1339,13 @@ export function PacketLabInspector({
                     <span className={`text-xs font-semibold ${verdictStyle.labelClass}`}>
                       {verdictStyle.label}
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-slate-400" aria-hidden="true">·</span>
                     <span className="font-mono text-xs tabular-nums">
                       RFC 1071 Checksum: {sandboxVerdict.frame.ipv4ChecksumHex}{' '}
                       {sandboxVerdict.frame.ipv4ChecksumValid ? '✓ 校验通过' : '✗ 损坏'}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">
                     帧长 {sandboxVerdict.frame.bytes.length} Bytes
                   </span>
                 </div>
@@ -1362,43 +1354,43 @@ export function PacketLabInspector({
               </div>
 
               {/* 32-Bit Binary Longest Prefix Match (LPM) Table */}
-              <div className="rounded-lg border border-slate-800/90 bg-[#090E1A]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
-                    <Cpu className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                    <Cpu className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
                     内核 32 位二进制最长前缀匹配 (LPM) 实时演算
                   </span>
-                  <span className="font-mono text-[11px] text-sky-300 tabular-nums">
+                  <span className="font-mono text-[11px] tabular-nums text-sky-700">
                     Dst: {sandboxDraft.dstIp} = {isValidIpv4(sandboxDraft.dstIp) ? ipToBinaryDotted(sandboxDraft.dstIp) : '无效'}
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[540px] text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800/80 text-[11px] text-slate-400">
+                      <tr className="border-b border-slate-200 bg-slate-50/60 text-[11px] text-slate-600">
                         <th className="px-3 py-1.5 font-medium">路由前缀 / 接口</th>
                         <th className="px-3 py-1.5 font-medium">32 位二进制掩码比对（彩色位=需匹配的掩码前缀）</th>
                         <th className="px-3 py-1.5 font-medium">Metric</th>
                         <th className="px-3 py-1.5 font-medium">判定结果</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60">
+                    <tbody className="divide-y divide-slate-100">
                       {sandboxVerdict.routeEvaluations.map((ev) => (
                         <tr
                           key={ev.route.id}
                           className={
                             ev.isWinner
-                              ? 'bg-emerald-500/10'
+                              ? 'bg-emerald-50/70'
                               : ev.matched
-                                ? 'bg-slate-800/35'
+                                ? 'bg-slate-50'
                                 : 'opacity-70'
                           }
                         >
                           <td className="px-3 py-2 align-top">
-                            <div className="font-mono text-[11px] font-semibold text-slate-100 tabular-nums">
+                            <div className="font-mono text-[11px] font-semibold tabular-nums text-slate-900">
                               {ev.route.destination}/{ev.route.prefixLength}
                             </div>
-                            <div className="text-[11px] text-slate-400">{ev.route.interfaceLabel}</div>
+                            <div className="text-[11px] text-slate-500">{ev.route.interfaceLabel}</div>
                           </td>
                           <td className="px-3 py-2 align-top">
                             <div>
@@ -1408,21 +1400,21 @@ export function PacketLabInspector({
                                 matched={ev.matched}
                               />
                             </div>
-                            <div className="mt-0.5 text-[11px] text-slate-400">{ev.reason}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">{ev.reason}</div>
                           </td>
-                          <td className="px-3 py-2 align-top font-mono text-[11px] text-slate-300 tabular-nums">
+                          <td className="px-3 py-2 align-top font-mono text-[11px] tabular-nums text-slate-700">
                             {ev.route.metric}
                           </td>
-                          <td className="px-3 py-2 align-top whitespace-nowrap text-[11px] font-semibold">
+                          <td className="whitespace-nowrap px-3 py-2 align-top text-[11px] font-semibold">
                             {ev.isWinner ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-300">
+                              <span className="inline-flex items-center gap-1 text-emerald-700">
                                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                                 LPM 胜出
                               </span>
                             ) : ev.matched ? (
-                              <span className="text-slate-300">匹配但落败</span>
+                              <span className="text-slate-600">匹配但落败</span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-slate-500">
+                              <span className="inline-flex items-center gap-1 text-slate-400">
                                 <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 不匹配/跳过
                               </span>
@@ -1437,18 +1429,18 @@ export function PacketLabInspector({
 
               {/* Live Clash Rule Waterfall (Mode 2 when packet enters Clash) */}
               {sandboxVerdict.clashRuleOutcome && (
-                <div className="rounded-lg border border-violet-500/35 bg-[#0D1020] p-3">
+                <div className="rounded-lg border border-violet-200 bg-violet-50/45 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-violet-200">
+                    <span className="font-semibold text-violet-900">
                       Clash 规则瀑布流实时逐行求值
                     </span>
-                    <span className="font-mono text-[11px] text-slate-300">
+                    <span className="font-mono text-[11px] text-slate-600">
                       最终命中 {sandboxVerdict.clashRuleOutcome.matchedRule} →{' '}
-                      <strong className="text-violet-300">{sandboxVerdict.clashRuleOutcome.policy}</strong>
+                      <strong className="text-violet-700">{sandboxVerdict.clashRuleOutcome.policy}</strong>
                     </span>
                   </div>
                   {sandboxVerdict.clashRuleOutcome.fakeIpRestoredDomain && (
-                    <p className="mt-1 text-[11px] text-emerald-300">
+                    <p className="mt-1 text-[11px] font-medium text-emerald-700">
                       Fake-IP 内存映射反查成功：{sandboxDraft.dstIp} → {sandboxVerdict.clashRuleOutcome.fakeIpRestoredDomain}
                     </p>
                   )}
@@ -1458,10 +1450,10 @@ export function PacketLabInspector({
                         key={`${st.rule}-${idx}`}
                         className={`flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1 text-[11px] ${
                           st.status === 'matched'
-                            ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-100'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                             : st.status === 'paused_dns'
-                              ? 'border-rose-500/50 bg-rose-500/15 text-rose-100'
-                              : 'border-slate-800/80 bg-[#090E1A] text-slate-400'
+                              ? 'border-rose-200 bg-rose-50 text-rose-900'
+                              : 'border-slate-200 bg-white text-slate-500'
                         }`}
                       >
                         <span className="font-mono font-semibold">{st.rule}</span>
