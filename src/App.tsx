@@ -657,7 +657,7 @@ export default function App() {
   }, [mode, dualSim, dualStep, dualConfig, clashSim, clashStep, clashConfig]);
 
   return (
-    <div className="min-h-screen bg-[#080C14] text-slate-100">
+    <div className="min-h-screen bg-[#F3F7FC] text-slate-900">
       <TopBar
         activeView={activeView}
         onViewChange={setActiveView}
@@ -670,14 +670,14 @@ export default function App() {
         onResetLab={handleResetLab}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 sm:px-6 sm:py-5">
+      <main className="mx-auto max-w-[1440px] space-y-4 px-3 py-3 sm:px-6 sm:py-4">
         {syncNotice && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-[#1D150B] px-3.5 py-2 text-xs text-amber-200">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
             <span>{syncNotice}</span>
             <button
               type="button"
               onClick={() => setSyncNotice(null)}
-              className="shrink-0 text-[11px] text-amber-300 hover:underline"
+              className="shrink-0 text-[11px] font-semibold text-amber-800 hover:underline"
             >
               知道了
             </button>
@@ -693,42 +693,48 @@ export default function App() {
         )}
 
         {activeView === 'dashboard' && (
-          <MasteryDashboard
-            summary={dashboardSummary}
-            graduation={graduationReadiness}
-            progressMap={progressMap}
-            onOpenNode={handleOpenStudyNode}
-            onOpenGraph={() => setActiveView('graph')}
-            onOpenLabs={() => setActiveView('labs')}
-          />
+          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+            <MasteryDashboard
+              summary={dashboardSummary}
+              graduation={graduationReadiness}
+              progressMap={progressMap}
+              onOpenNode={handleOpenStudyNode}
+              onOpenGraph={() => setActiveView('graph')}
+              onOpenLabs={() => setActiveView('labs')}
+            />
+          </div>
         )}
 
         {activeView === 'graph' && (
-          <DependencyGraphView
-            progressMap={progressMap}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
-            onOpenStudyNode={handleOpenStudyNode}
-          />
+          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+            <DependencyGraphView
+              progressMap={progressMap}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={setSelectedNodeId}
+              onOpenStudyNode={handleOpenStudyNode}
+            />
+          </div>
         )}
 
         {activeView === 'study' && (
-          <NodeStudyWorkspace
-            node={selectedNode}
-            progress={selectedNodeProgress}
-            progressMap={progressMap}
-            onSelectNode={handleOpenStudyNode}
-            onUpdateActivity={handleUpdateNodeActivity}
-            onAssessmentResult={handleNodeAssessmentResult}
-            onMarkNeedsReview={handleMarkNodeNeedsReview}
-            onOpenInteractiveLab={handleOpenInteractiveLabFromNode}
-            onOpenKnowledgeTopic={handleInspectTopic}
-            onBackToDashboard={() => setActiveView('dashboard')}
-          />
+          <div className="rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
+            <NodeStudyWorkspace
+              node={selectedNode}
+              progress={selectedNodeProgress}
+              progressMap={progressMap}
+              onSelectNode={handleOpenStudyNode}
+              onUpdateActivity={handleUpdateNodeActivity}
+              onAssessmentResult={handleNodeAssessmentResult}
+              onMarkNeedsReview={handleMarkNodeNeedsReview}
+              onOpenInteractiveLab={handleOpenInteractiveLabFromNode}
+              onOpenKnowledgeTopic={handleInspectTopic}
+              onBackToDashboard={() => setActiveView('dashboard')}
+            />
+          </div>
         )}
 
         {activeView === 'labs' && (
-          <div className="space-y-4">
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-[#080C14] p-4 text-slate-100 shadow-sm">
             {/* Lab Sub-Mode Switcher (Dual-NIC vs Clash Core) */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0B111E] px-4 py-3">
               <div>

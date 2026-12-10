@@ -29,13 +29,28 @@ export function createStudioFloorTexture(maxAnisotropy: number): THREE.CanvasTex
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#090e1a';
+  // Luminous cool alabaster studio cyclorama floor
+  ctx.fillStyle = '#f2f6fc';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle technical coordinate grid
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+  // Fine architectural sub-grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
   ctx.lineWidth = 1;
-  const step = 64;
+  for (let i = 0; i <= size; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  // Primary sapphire-silver technical grid
+  ctx.strokeStyle = 'rgba(2, 132, 199, 0.18)';
+  ctx.lineWidth = 1.5;
+  const step = 128;
   for (let i = 0; i <= size; i += step) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -48,17 +63,12 @@ export function createStudioFloorTexture(maxAnisotropy: number): THREE.CanvasTex
     ctx.stroke();
   }
 
-  // Finer sub-grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
-  for (let i = 0; i <= size; i += 16) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, size);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(size, i);
-    ctx.stroke();
+  // Precision intersection fiducials
+  ctx.fillStyle = 'rgba(37, 99, 235, 0.28)';
+  for (let x = 0; x <= size; x += step) {
+    for (let y = 0; y <= size; y += step) {
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -76,10 +86,10 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 12, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 14, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(15, 23, 42, 0.26)');
+  grad.addColorStop(0.55, 'rgba(30, 58, 138, 0.09)');
+  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
@@ -102,12 +112,13 @@ export function createDeckSilkscreenTexture(
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0d1526';
+  // Frosted luminous optical glass PCB deck
+  ctx.fillStyle = '#f8fbff';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle etched PCB trace pattern
-  ctx.strokeStyle = `${accentHex}2c`;
-  ctx.lineWidth = 2;
+  // Subtle etched optical circuit traces
+  ctx.strokeStyle = `${accentHex}34`;
+  ctx.lineWidth = 2.5;
   for (let i = 0; i < 10; i++) {
     const y = 52 + i * 34;
     ctx.beginPath();
@@ -118,8 +129,8 @@ export function createDeckSilkscreenTexture(
     ctx.stroke();
   }
 
-  // Outer perimeter silkscreen border
-  ctx.strokeStyle = `${accentHex}bb`;
+  // Outer perimeter precision silkscreen border
+  ctx.strokeStyle = `${accentHex}cc`;
   ctx.lineWidth = 6;
   ctx.strokeRect(14, 14, w - 28, h - 28);
 
@@ -136,21 +147,21 @@ export function createDeckSilkscreenTexture(
     ctx.fill();
   }
 
-  // Front edge title banner
-  ctx.fillStyle = `${accentHex}28`;
+  // Front edge title banner (crisp luminous tint + ink-navy text)
+  ctx.fillStyle = `${accentHex}18`;
   ctx.fillRect(28, h - 122, w - 56, 90);
 
   ctx.fillStyle = accentHex;
   ctx.font = '700 44px "JetBrains Mono", monospace';
   ctx.fillText(layerCode, 44, h - 66);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#0f172a';
   ctx.font = '700 28px "Noto Sans SC", sans-serif';
   const shortTitle = title.length > 18 ? `${title.slice(0, 18)}…` : title;
   ctx.fillText(shortTitle, 136, h - 76);
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '500 20px "Noto Sans SC", monospace';
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 20px "Noto Sans SC", monospace';
   const shortSub = subtitle.length > 26 ? `${subtitle.slice(0, 26)}…` : subtitle;
   ctx.fillText(shortSub, 136, h - 46);
 
@@ -173,27 +184,35 @@ export function createLabelSprite(
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = 'rgba(9, 14, 26, 0.94)';
+  // Crisp luminous pearl-white floating nameplate with subtle drop shadow
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
   ctx.beginPath();
-  ctx.roundRect(8, 8, w - 16, h - 16, 16);
+  ctx.roundRect(10, 10, w - 20, h - 20, 18);
   ctx.fill();
+  ctx.shadowColor = 'transparent';
 
-  ctx.strokeStyle = accentHex;
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.roundRect(8, 8, w - 16, h - 16, 16);
+  ctx.roundRect(10, 10, w - 20, h - 20, 18);
   ctx.stroke();
 
+  // Crisp top/left precision accent bar
   ctx.fillStyle = accentHex;
-  ctx.fillRect(22, 28, 10, h - 56);
+  ctx.beginPath();
+  ctx.roundRect(24, 28, 10, h - 56, 5);
+  ctx.fill();
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#0f172a';
   ctx.font = '700 35px "Noto Sans SC", "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(title, 48, 66);
+  ctx.fillText(title, 50, 68);
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#334155';
   ctx.font = '600 24px "JetBrains Mono", "Noto Sans SC", sans-serif';
-  ctx.fillText(subtitle, 48, 110);
+  ctx.fillText(subtitle, 50, 112);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -202,6 +221,8 @@ export function createLabelSprite(
     transparent: true,
     depthTest: true,
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
   });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(scaleX, scaleX * (h / w), 1);
@@ -220,13 +241,13 @@ function createCompactLayerTagSprite(
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = 'rgba(9, 14, 26, 0.94)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
   ctx.beginPath();
   ctx.roundRect(6, 6, w - 12, h - 12, 12);
   ctx.fill();
 
   ctx.strokeStyle = accentHex;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.roundRect(6, 6, w - 12, h - 12, 12);
   ctx.stroke();
@@ -235,8 +256,8 @@ function createCompactLayerTagSprite(
   ctx.font = '700 32px "JetBrains Mono", monospace';
   ctx.fillText(code, 22, 56);
 
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = '600 25px "Noto Sans SC", sans-serif';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 25px "Noto Sans SC", sans-serif';
   ctx.fillText(shortName, 84, 54);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -247,6 +268,8 @@ function createCompactLayerTagSprite(
     opacity: 0,
     depthTest: true,
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
   });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.55, 1.55 * (h / w), 1);
@@ -342,37 +365,37 @@ export function buildExpandableDeviceRig(
   floorRing.add(ringRight);
   group.add(floorRing);
 
-  // Shared hardware PBR materials for this device
+  // Shared precision ceramic-white & anodized-aluminum hardware PBR materials
   const shellMetalMat = new THREE.MeshStandardMaterial({
-    color: category === 'host' ? 0x1e293b : category === 'switch' ? 0x172536 : 0x1a2234,
-    metalness: 0.78,
-    roughness: 0.32,
+    color: category === 'host' ? 0xeef3f9 : category === 'switch' ? 0xe5edf7 : 0xf2f6fc,
+    metalness: 0.36,
+    roughness: 0.26,
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    metalness: 0.48,
-    roughness: 0.56,
+    color: 0x475569,
+    metalness: 0.52,
+    roughness: 0.38,
   });
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    metalness: 0.9,
+    color: 0x94a3b8,
+    metalness: 0.86,
     roughness: 0.18,
   });
   const accentLedMat = new THREE.MeshStandardMaterial({
     color: accentNum,
     emissive: accentNum,
-    emissiveIntensity: 0.75,
-    roughness: 0.22,
-    metalness: 0.45,
+    emissiveIntensity: 0.65,
+    roughness: 0.2,
+    metalness: 0.35,
   });
 
-  // Outer wrap wall material — opaque-looking metallic slate when closed, smoothly turns ghost glass when expanded!
+  // Outer wrap wall material — sleek ceramic-white anodized chassis when closed, smoothly turns crystal glass when expanded!
   const outerWallMat = new THREE.MeshStandardMaterial({
-    color: category === 'host' ? 0x24344d : category === 'gateway' ? 0x261d36 : 0x1b283d,
-    metalness: 0.65,
-    roughness: 0.32,
+    color: category === 'host' ? 0xf8fafc : category === 'gateway' ? 0xf1f5fb : 0xf4f8fd,
+    metalness: 0.24,
+    roughness: 0.24,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     side: THREE.DoubleSide,
   });
 
@@ -530,9 +553,9 @@ export function buildExpandableDeviceRig(
   topCap.position.y = closedHeight;
 
   const lidMat = new THREE.MeshStandardMaterial({
-    color: category === 'host' ? 0x1e293b : category === 'switch' ? 0x172536 : 0x1a2234,
-    metalness: 0.78,
-    roughness: 0.32,
+    color: category === 'host' ? 0xf8fafc : category === 'switch' ? 0xe9f0f9 : 0xf3f7fc,
+    metalness: 0.32,
+    roughness: 0.24,
     transparent: true,
     opacity: 1.0,
   });
@@ -562,14 +585,16 @@ export function buildExpandableDeviceRig(
 
   // Crisp Floating Device Nameplate (Shows device name + exact layer count capability!)
   const capBadge =
-    spec.id === 'pc-host'
-      ? 'Antigravity / Clash · 5 层'
-      : spec.supportedLayers.length === 2
-        ? '仅 L1~L2 · 2 层'
-        : spec.supportedLayers.length === 3
-          ? '仅 L1~L3 · 3 层'
-          : '完整 L1~L7 · 5 层';
-  const labelSprite = createLabelSprite(spec.shortLabel, capBadge, accentHex, width > 3 ? 3.05 : 2.35);
+    spec.category === 'host'
+      ? '主板/硬件 · Antigravity / Clash · 5层'
+      : spec.id === 'cdn-edge'
+        ? 'CDN 边缘缓存 · L1~L7'
+        : spec.supportedLayers.length === 2
+          ? '仅 L1~L2 · 2 层'
+          : spec.supportedLayers.length === 3
+            ? '仅 L1~L3 · 3 层'
+            : '完整 L1~L7 · 5 层';
+  const labelSprite = createLabelSprite(spec.shortLabel, capBadge, accentHex, width > 2.8 ? 2.95 : 2.3);
   labelSprite.position.set(0, category === 'router' ? 1.55 : 0.88, 0);
   topCap.add(labelSprite);
 
@@ -581,9 +606,9 @@ export function buildExpandableDeviceRig(
   const slabW = width - 0.34;
   const slabD = depth - 0.34;
   const sideMat = new THREE.MeshStandardMaterial({
-    color: 0x162033,
-    roughness: 0.55,
-    metalness: 0.5,
+    color: 0xdbe6f4,
+    roughness: 0.32,
+    metalness: 0.35,
   });
 
   for (const layerSpec of spec.supportedLayers) {
@@ -636,7 +661,8 @@ export function buildExpandableDeviceRig(
     tagSprite.position.set(slabW / 2 + 0.85, 0.12, slabD / 2 - 0.15);
     slabGroup.add(tagSprite);
 
-    const [, initY] = getDeviceLayerWorldPos(spec.id, layerSpec.layer, 0);
+    const localDeviceMap = { [spec.id]: spec };
+    const [, initY] = getDeviceLayerWorldPos(spec.id, layerSpec.layer, 0, localDeviceMap);
     slabGroup.position.y = initY;
     group.add(slabGroup);
 
@@ -648,14 +674,163 @@ export function buildExpandableDeviceRig(
     });
   }
 
-  // 7b. Mount physical 3D Software Modules (Antigravity / Chrome / Clash / Clash TUN / OS 路由表) inside `pc-host`!
+  // 7a. Mount REALISTIC 3D ATX MOTHERBOARD & PC HARDWARE COMPONENTS inside ALL PCs (`category === 'host'`)!
+  // Mounted on L1 hardware slab so expanding any PC reveals ATX Motherboard, CPU + Copper Cooler,
+  // Dual DDR5 RAM Sticks, Dual-Fan PCIe GPU, M.2 NVMe SSD, and PCIe Gigabit + Wi-Fi 6E NIC!
+  const pcHardwareLabels: THREE.Sprite[] = [];
+  if (spec.category === 'host') {
+    const l1Slab = layerSlabs.find((s) => s.layer === 'L1');
+    if (l1Slab) {
+      const hwGroup = new THREE.Group();
+      hwGroup.position.set(0, 0.055, 0);
+
+      // ATX Motherboard Multi-Layer Dark-Teal/Slate PCB Substrate
+      const moboMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.35,
+        roughness: 0.48,
+      });
+      const moboW = slabW * 0.92;
+      const moboD = slabD * 0.88;
+      const moboPlate = new THREE.Mesh(new THREE.BoxGeometry(moboW, 0.04, moboD), moboMat);
+      moboPlate.position.y = 0.02;
+      hwGroup.add(moboPlate);
+
+      // Brushed Aluminum VRM Heatsinks (top + left of CPU socket)
+      const heatsinkMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.85,
+        roughness: 0.22,
+      });
+      const vrmTop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.16), heatsinkMat);
+      vrmTop.position.set(-0.42, 0.11, -0.58);
+      hwGroup.add(vrmTop);
+      const vrmLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.56), heatsinkMat);
+      vrmLeft.position.set(-0.88, 0.11, -0.22);
+      hwGroup.add(vrmLeft);
+
+      // CPU Socket + Copper-Base Tower Cooler Block + Glowing Ring
+      const cpuBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), chromeMat);
+      cpuBase.position.set(-0.42, 0.06, -0.22);
+      hwGroup.add(cpuBase);
+
+      const copperMat = new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        metalness: 0.88,
+        roughness: 0.24,
+      });
+      const cpuCooler = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.38), heatsinkMat);
+      cpuCooler.position.set(-0.42, 0.22, -0.22);
+      hwGroup.add(cpuCooler);
+
+      // Copper heatpipes peeking through cooler top
+      for (const hx of [-0.52, -0.42, -0.32]) {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8), copperMat);
+        pipe.position.set(hx, 0.23, -0.22);
+        hwGroup.add(pipe);
+      }
+
+      const cpuLed = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.025, 0.24),
+        new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.9,
+          roughness: 0.2,
+        })
+      );
+      cpuLed.position.set(-0.42, 0.37, -0.22);
+      hwGroup.add(cpuLed);
+
+      // Dual-Channel DDR5 RAM Sticks (Vertical DIMM modules beside CPU)
+      const ramBodyMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.65,
+        roughness: 0.26,
+      });
+      const ramLightMat = new THREE.MeshStandardMaterial({
+        color: 0x06b6d4,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 0.75,
+        roughness: 0.2,
+      });
+      for (const rx of [0.06, 0.22]) {
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.68), ramBodyMat);
+        stick.position.set(rx, 0.17, -0.24);
+        hwGroup.add(stick);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.035, 0.66), ramLightMat);
+        bar.position.set(rx, 0.32, -0.24);
+        hwGroup.add(bar);
+      }
+
+      // M.2 NVMe SSD + Anodized Shield between CPU and GPU
+      const ssd = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.045, 0.14), copperMat);
+      ssd.position.set(-0.36, 0.065, 0.18);
+      hwGroup.add(ssd);
+
+      // Dual-Fan Dedicated GPU (PCIe x16 Slot across lower motherboard)
+      const gpuShroud = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.2, 0.34), heatsinkMat);
+      gpuShroud.position.set(-0.18, 0.14, 0.48);
+      hwGroup.add(gpuShroud);
+      const gpuStripe = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 0.04), accentLedMat);
+      gpuStripe.position.set(-0.18, 0.23, 0.65);
+      hwGroup.add(gpuStripe);
+      for (const fx of [-0.52, 0.14]) {
+        const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 16), darkMetalMat);
+        fan.position.set(fx, 0.25, 0.48);
+        hwGroup.add(fan);
+      }
+
+      // PCIe Gigabit Wired NIC + Wi-Fi 6E Wireless Card (right edge)
+      const nicCard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.14, 0.56),
+        new THREE.MeshStandardMaterial({
+          color: 0x059669,
+          metalness: 0.45,
+          roughness: 0.35,
+        })
+      );
+      nicCard.position.set(0.84, 0.11, 0.22);
+      hwGroup.add(nicCard);
+
+      const nicChip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.16), darkMetalMat);
+      nicChip.position.set(0.84, 0.19, 0.22);
+      hwGroup.add(nicChip);
+
+      // Chipset (PCH) Aluminum Block
+      const pch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.32), heatsinkMat);
+      pch.position.set(0.76, 0.085, -0.34);
+      hwGroup.add(pch);
+
+      // Compact hardware callout tags visible when PC is expanded
+      const hwTagSpecs: Array<[string, string, string, number, number, number]> = [
+        ['CPU + 散热器', '多核处理器', '#0284c7', -0.42, 0.58, -0.22],
+        ['DDR5 内存', '双通道高速缓存', '#0891b2', 0.16, 0.54, -0.46],
+        ['独立显卡 GPU', 'PCIe x16', '#6366f1', -0.22, 0.46, 0.58],
+        ['PCIe 双网卡', '千兆/Wi-Fi 6E', '#059669', 0.84, 0.46, 0.24],
+      ];
+      for (const [title, sub, hex, lx, ly, lz] of hwTagSpecs) {
+        const sp = createLabelSprite(title, sub, hex, 0.96);
+        sp.position.set(lx, ly, lz);
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+        (sp.material as THREE.SpriteMaterial).depthTest = false;
+        sp.renderOrder = 7;
+        hwGroup.add(sp);
+        pcHardwareLabels.push(sp);
+      }
+
+      l1Slab.group.add(hwGroup);
+    }
+  }
+
+  // 7b. Mount physical 3D Software Modules (Antigravity / Chrome / Clash / Clash TUN / OS 路由表) inside ALL host PCs!
   const softwareRigs: Array<{
     id: PcSoftwareId;
     glowMat: THREE.MeshStandardMaterial;
     labelSprite: THREE.Sprite;
   }> = [];
 
-  if (spec.id === 'pc-host') {
+  if (spec.category === 'host') {
     for (const swSpec of Object.values(PC_SOFTWARE_MODULES)) {
       const parentSlab = layerSlabs.find((s) => s.layer === swSpec.layer);
       if (!parentSlab) continue;
@@ -670,9 +845,9 @@ export function buildExpandableDeviceRig(
       const swBody = new THREE.Mesh(
         new THREE.BoxGeometry(0.64, 0.24, 0.44),
         new THREE.MeshStandardMaterial({
-          color: 0x162236,
-          metalness: 0.65,
-          roughness: 0.3,
+          color: 0xe6eef8,
+          metalness: 0.58,
+          roughness: 0.22,
         })
       );
       swBody.position.y = 0.18;
@@ -681,9 +856,9 @@ export function buildExpandableDeviceRig(
       const glowMat = new THREE.MeshStandardMaterial({
         color: swSpec.accentNum,
         emissive: swSpec.accentNum,
-        emissiveIntensity: 0.65,
-        roughness: 0.2,
-        metalness: 0.55,
+        emissiveIntensity: 0.6,
+        roughness: 0.18,
+        metalness: 0.42,
       });
       const topCrown = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.065, 0.36), glowMat);
       topCrown.position.y = 0.33;
@@ -711,6 +886,8 @@ export function buildExpandableDeviceRig(
   hitProxy.layers.enable(1);
   group.add(hitProxy);
 
+  const localDeviceMap = { [spec.id]: spec };
+
   const updateVisualState = (
     expandAmount: number,
     activeLayer: Layer3DId | null,
@@ -720,8 +897,13 @@ export function buildExpandableDeviceRig(
     activeSoftware?: PcSoftwareId
   ) => {
     const topLayerSpec = spec.supportedLayers[spec.supportedLayers.length - 1];
-    const [, topLayerY] = getDeviceLayerWorldPos(spec.id, topLayerSpec.layer, expandAmount);
-    const expandedTopY = topLayerY + (spec.id === 'pc-host' ? 1.15 : 0.75);
+    const [, topLayerY] = getDeviceLayerWorldPos(
+      spec.id,
+      topLayerSpec.layer,
+      expandAmount,
+      localDeviceMap
+    );
+    const expandedTopY = topLayerY + (spec.category === 'host' ? 1.15 : 0.75);
     const currentTopY = closedHeight + (expandedTopY - closedHeight) * expandAmount;
 
     // Lift roof cover smoothly above the top expanded protocol slab
@@ -749,7 +931,7 @@ export function buildExpandableDeviceRig(
 
     // Position ONLY this device's supported protocol slabs & light up the active layer!
     for (const slab of layerSlabs) {
-      const [, sy] = getDeviceLayerWorldPos(spec.id, slab.layer, expandAmount);
+      const [, sy] = getDeviceLayerWorldPos(spec.id, slab.layer, expandAmount, localDeviceMap);
       slab.group.position.y = sy;
       slab.group.visible = expandAmount > 0.04;
 
@@ -762,7 +944,14 @@ export function buildExpandableDeviceRig(
       slab.tagSprite.visible = tagOpacity > 0.03;
     }
 
-    // Highlight active 3D software modules inside pc-host (Antigravity / Chrome / Clash / Clash TUN)
+    // Show PC internal hardware component labels (CPU/DDR5/GPU/NIC) when expanded
+    const hwLabelOpacity = THREE.MathUtils.clamp((expandAmount - 0.32) * 1.6, 0, 1);
+    for (const sp of pcHardwareLabels) {
+      (sp.material as THREE.SpriteMaterial).opacity = hwLabelOpacity;
+      sp.visible = hwLabelOpacity > 0.04;
+    }
+
+    // Highlight active 3D software modules inside host PCs (Antigravity / Chrome / Clash / Clash TUN)
     const swOpacity = THREE.MathUtils.clamp((expandAmount - 0.22) * 1.5, 0, 1);
     for (const sw of softwareRigs) {
       const isSwActive = isPacketHere && activeSoftware === sw.id;
@@ -818,11 +1007,11 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   const coreL7 = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.18, 1),
     new THREE.MeshStandardMaterial({
-      color: 0x34d399,
+      color: 0x059669,
       emissive: 0x10b981,
-      emissiveIntensity: 1.15,
-      roughness: 0.18,
-      metalness: 0.3,
+      emissiveIntensity: 0.85,
+      roughness: 0.16,
+      metalness: 0.28,
     })
   );
   group.add(coreL7);
@@ -830,13 +1019,13 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   const shellL4 = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.31, 0),
     new THREE.MeshPhysicalMaterial({
-      color: 0xa78bfa,
-      emissive: 0x7c3aed,
-      emissiveIntensity: 0.45,
-      roughness: 0.15,
-      metalness: 0.25,
+      color: 0x6366f1,
+      emissive: 0x4f46e5,
+      emissiveIntensity: 0.32,
+      roughness: 0.14,
+      metalness: 0.2,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.44,
       depthWrite: false,
     })
   );
@@ -845,13 +1034,13 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
 
   const shellL3 = new THREE.Group();
   const shellL3Mat = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.45,
-    roughness: 0.18,
-    metalness: 0.35,
+    color: 0x0284c7,
+    emissive: 0x0066ff,
+    emissiveIntensity: 0.32,
+    roughness: 0.16,
+    metalness: 0.28,
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.32,
     depthWrite: false,
   });
   const l3Box = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), shellL3Mat);
@@ -860,18 +1049,18 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
 
   const l3Wire = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(0.57, 0.57, 0.57)),
-    new THREE.LineBasicMaterial({ color: 0x7dd3fc })
+    new THREE.LineBasicMaterial({ color: 0x0284c7 })
   );
   shellL3.add(l3Wire);
   group.add(shellL3);
 
   const shellL2 = new THREE.Group();
   const l2Mat = new THREE.MeshStandardMaterial({
-    color: 0x2dd4bf,
-    emissive: 0x0d9488,
-    emissiveIntensity: 0.55,
+    color: 0x0891b2,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 0.38,
     roughness: 0.22,
-    metalness: 0.85,
+    metalness: 0.78,
   });
   const barLen = 0.78;
   const barThick = 0.055;
@@ -895,11 +1084,11 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   const interceptRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.62, 0.032, 12, 48),
     new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
+      color: 0xd97706,
       emissive: 0xf59e0b,
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 0.9,
       roughness: 0.2,
-      metalness: 0.8,
+      metalness: 0.7,
     })
   );
   interceptRing.rotation.x = Math.PI / 2;
@@ -914,7 +1103,7 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   hitProxy.layers.enable(1);
   group.add(hitProxy);
 
-  // Live 3D Floating Packet Callout Tag (Where / Operator / Next Destination — zero per-frame alloc)
+  // Live 3D Floating Packet Callout Tag — crisp pearl-white optical HUD card
   const calloutCanvas = document.createElement('canvas');
   calloutCanvas.width = 640;
   calloutCanvas.height = 176;
@@ -926,6 +1115,8 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     transparent: true,
     depthTest: false,
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
   });
   const calloutSprite = new THREE.Sprite(calloutMat);
   calloutSprite.scale.set(2.55, 2.55 * (176 / 640), 1);
@@ -950,43 +1141,49 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     const h = calloutCanvas.height;
     calloutCtx.clearRect(0, 0, w, h);
 
-    calloutCtx.fillStyle = 'rgba(7, 11, 20, 0.94)';
+    calloutCtx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+    calloutCtx.shadowBlur = 14;
+    calloutCtx.shadowOffsetY = 4;
+    calloutCtx.fillStyle = 'rgba(255, 255, 255, 0.97)';
     calloutCtx.beginPath();
-    calloutCtx.roundRect(6, 6, w - 12, h - 12, 16);
+    calloutCtx.roundRect(8, 8, w - 16, h - 16, 16);
     calloutCtx.fill();
+    calloutCtx.shadowColor = 'transparent';
 
     calloutCtx.strokeStyle = accentHex;
-    calloutCtx.lineWidth = 4;
+    calloutCtx.lineWidth = 3.5;
     calloutCtx.beginPath();
-    calloutCtx.roundRect(6, 6, w - 12, h - 12, 16);
+    calloutCtx.roundRect(8, 8, w - 16, h - 16, 16);
     calloutCtx.stroke();
 
     calloutCtx.fillStyle = accentHex;
-    calloutCtx.fillRect(18, 22, 8, h - 44);
+    calloutCtx.beginPath();
+    calloutCtx.roundRect(20, 22, 8, h - 44, 4);
+    calloutCtx.fill();
 
     // Line 1: Where
-    calloutCtx.fillStyle = '#38bdf8';
+    calloutCtx.fillStyle = '#0284c7';
     calloutCtx.font = '700 24px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('所在:', 38, 52);
-    calloutCtx.fillStyle = '#f8fafc';
+    calloutCtx.fillText('所在:', 40, 52);
+    calloutCtx.fillStyle = '#0f172a';
     calloutCtx.font = '700 24px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(whereNow, 26), 106, 52);
+    calloutCtx.fillText(clip(whereNow, 26), 108, 52);
 
     // Line 2: Operator
-    calloutCtx.fillStyle = '#c084fc';
+    calloutCtx.fillStyle = '#6366f1';
     calloutCtx.font = '700 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('操作:', 38, 98);
-    calloutCtx.fillStyle = '#e2e8f0';
+    calloutCtx.fillText('操作:', 40, 98);
+    calloutCtx.fillStyle = '#334155';
     calloutCtx.font = '600 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(operator, 28), 106, 98);
+    calloutCtx.fillText(clip(operator, 28), 108, 98);
 
     // Line 3: Next Destination
-    calloutCtx.fillStyle = '#34d399';
+    calloutCtx.fillStyle = '#059669';
     calloutCtx.font = '700 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('去向:', 38, 144);
-    calloutCtx.fillStyle = '#cbd5e1';
+    calloutCtx.fillText('去向:', 40, 144);
+    calloutCtx.fillStyle = '#475569';
     calloutCtx.font = '600 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(nextDest, 28), 106, 144);
+    calloutCtx.fillText(clip(nextDest, 28), 108, 144);
 
     calloutTex.needsUpdate = true;
   };
@@ -1010,16 +1207,16 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
 export function toneToHex(tone: 'emerald' | 'violet' | 'sky' | 'teal' | 'amber' | 'rose'): number {
   switch (tone) {
     case 'emerald':
-      return 0x10b981;
+      return 0x059669;
     case 'violet':
-      return 0xa855f7;
+      return 0x6366f1;
     case 'sky':
-      return 0x38bdf8;
+      return 0x0066ff;
     case 'teal':
-      return 0x14b8a6;
+      return 0x0891b2;
     case 'amber':
-      return 0xf59e0b;
+      return 0xd97706;
     case 'rose':
-      return 0xf43f5e;
+      return 0xe11d48;
   }
 }
