@@ -34,12 +34,13 @@ import {
   type FamousWebsiteSpec,
   type PcClashRuleItem,
 } from '../../simulation/networkSandbox';
-import type {
-  ByteProvenanceItem,
-  Device3DId,
-  Device3DSpec,
-  LifecycleStage3D,
-  PacketIntervention,
+import {
+  getEncapsulatedByteSlice,
+  type ByteProvenanceItem,
+  type Device3DId,
+  type Device3DSpec,
+  type LifecycleStage3D,
+  type PacketIntervention,
 } from '../../simulation/packetLifecycle3d';
 
 const MEDIUM_LABELS: Record<CableMedium, string> = {
@@ -245,7 +246,11 @@ export function PcDesktopPanel({
           >
             <span className="text-[10px] font-medium text-slate-500">Clash TUN</span>
             <span className="mt-0.5 text-xs font-semibold">
-              {tunEnabled ? 'L3 接管开启' : '已关闭 (直连)'}
+              {tunEnabled
+                ? 'L3 接管开启'
+                : sourceApp === 'chrome'
+                  ? '关闭 (系统代理 :7890)'
+                  : '已关闭 (软件直连)'}
             </span>
           </button>
 
@@ -362,12 +367,16 @@ export function PcDesktopPanel({
                     className={`font-semibold ${
                       site.isLan
                         ? 'text-cyan-700'
-                        : tunEnabled
+                        : tunEnabled || sourceApp === 'chrome'
                           ? ACTION_TEXT[matched.action]
                           : 'text-slate-500'
                     }`}
                   >
-                    {site.isLan ? 'LAN' : tunEnabled ? matched.action : '直连'}
+                    {site.isLan
+                      ? 'LAN'
+                      : tunEnabled || sourceApp === 'chrome'
+                        ? matched.action
+                        : '直连'}
                   </span>
                 </div>
               </button>
@@ -552,7 +561,7 @@ interface TopologyBuilderPanelProps {
   allDevices: Record<string, Device3DSpec>;
   sourceDeviceId: Device3DId;
   onChangeSourceDevice: (id: Device3DId) => void;
-  onAddCustomDevice: (kind: 'host' | 'switch' | 'router') => void;
+  onAddCustomDevice: (kind: 'host' | 'switch' | 'router' | 'firewall') => void;
   onRemoveCustomDevice: (id: string) => void;
   onAddCable: (from: string, to: string, medium: CableMedium) => void;
   onRemoveCable: (cableId: string) => void;
@@ -599,7 +608,7 @@ export function TopologyBuilderPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => onAddCustomDevice('host')}
@@ -615,6 +624,14 @@ export function TopologyBuilderPanel({
           >
             <Plus className="h-3.5 w-3.5 text-cyan-600" aria-hidden="true" />
             <span>交换机</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddCustomDevice('firewall')}
+            className="inline-flex h-9 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
+          >
+            <Shield className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+            <span>防火墙</span>
           </button>
           <button
             type="button"
@@ -821,6 +838,52 @@ export function TopologyBuilderPanel({
             </label>
           )}
 
+          {selectedConfigDev.category === 'firewall' && (
+            <div className="space-y-1.5 rounded-md border border-rose-200/80 bg-rose-50/60 p-2">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 font-medium text-rose-900">
+                  <Shield className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                  <span>L4 状态防火墙策略</span>
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    selectedCfg.firewallAction === 'DENY' ? 'text-rose-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {selectedCfg.firewallAction === 'DENY' ? 'DENY · 拦截丢包' : 'ALLOW · 放行检测'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDeviceConfig(selectedConfigDev.id, { firewallAction: 'ALLOW' })
+                  }
+                  className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                    selectedCfg.firewallAction !== 'DENY'
+                      ? 'bg-emerald-600 text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  放行 (ALLOW)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDeviceConfig(selectedConfigDev.id, { firewallAction: 'DENY' })
+                  }
+                  className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                    selectedCfg.firewallAction === 'DENY'
+                      ? 'bg-rose-600 text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700'
+                  }`}
+                >
+                  拦截 (DROP)
+                </button>
+              </div>
+            </div>
+          )}
+
           {selectedConfigDev.id === 'cdn-edge' && (
             <label className="flex items-center justify-between gap-2 pt-0.5">
               <span className="text-slate-700">CDN 边缘缓存命中 (HIT)</span>
@@ -884,6 +947,7 @@ export function ByteProvenanceDissectorPanel({
   onToggleTcpFlag,
   onResetIntervention,
 }: ByteProvenanceDissectorPanelProps) {
+  const encap = getEncapsulatedByteSlice(currentStage);
   const activeProv =
     byteProvenance.find((p) => p.id === selectedFieldId) ??
     byteProvenance.find((p) => p.changedAtThisHop) ??
@@ -896,6 +960,15 @@ export function ByteProvenanceDissectorPanel({
     }
   }
 
+  const missingLayerLabels = encap.missingOuterLayers.map((l) =>
+    l === 'L2' ? 'L2 MAC' : l === 'L3' ? 'L3 IP' : 'L4 TCP/UDP'
+  );
+  const isDecapDelivery =
+    currentStage.index > 0 &&
+    !encap.presentLayers.L2 &&
+    !encap.presentLayers.L3 &&
+    !encap.presentLayers.L4;
+
   return (
     <div className="divide-y divide-slate-200">
       {/* Section 1: Wire-Level Clickable Hex Bytes + Selected Field Attribution */}
@@ -903,24 +976,74 @@ export function ByteProvenanceDissectorPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
             <Network className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-            <span>原始字节帧</span>
+            <span>
+              {encap.presentLayers.L2
+                ? '原始字节帧'
+                : isDecapDelivery
+                  ? '已解封 L7 载荷字节'
+                  : '当前已封装字节'}
+            </span>
             <span className="font-mono text-[11px] font-normal text-slate-500">
-              {currentStage.frame.bytes.length} B
+              {encap.bytes.length} B
             </span>
           </div>
           <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-600">
-            {(['L2', 'L3', 'L4', 'L7'] as const).map((layer) => (
-              <span key={layer} className="inline-flex items-center gap-1">
-                <span className={`h-2 w-2 rounded-full ${LAYER_DOT[layer]}`} aria-hidden="true" />
-                {layer}
-              </span>
-            ))}
+            {(['L2', 'L3', 'L4', 'L7'] as const).map((layer) => {
+              const present = encap.presentLayers[layer];
+              return (
+                <span
+                  key={layer}
+                  className={`inline-flex items-center gap-1 ${
+                    present ? 'text-slate-700 font-medium' : 'text-slate-300 line-through'
+                  }`}
+                  title={
+                    present
+                      ? `${layer} 已存在`
+                      : isDecapDelivery
+                        ? `${layer} 已被接收端拆封剥离`
+                        : `${layer} 本跳尚未封装`
+                  }
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${present ? LAYER_DOT[layer] : 'bg-slate-200'}`}
+                    aria-hidden="true"
+                  />
+                  {layer}
+                </span>
+              );
+            })}
           </div>
         </div>
 
+        {missingLayerLabels.length > 0 && (
+          <div className="rounded-md border border-slate-200 bg-slate-50/90 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600">
+            {isDecapDelivery ? (
+              <>
+                <span className="font-semibold text-emerald-700">接收端已逐层拆封剥离 L2/L3/L4 外壳</span>
+                ：网卡与内核校验完 MAC、IP 和端口后已剥离外层首部，应用进程此刻只收到还原后的纯 L7 载荷。
+              </>
+            ) : !encap.presentLayers.L3 && !encap.presentLayers.L4 ? (
+              <>
+                <span className="font-semibold text-emerald-700">当前仅生成了 L7 应用层载荷</span>
+                ：此时还没有 <span className="font-mono text-slate-800">{missingLayerLabels.join(' / ')}</span> 首部；随着点击「下一步」，协议栈会依次在最前面追加各层外壳字节。
+              </>
+            ) : !encap.presentLayers.L3 ? (
+              <>
+                <span className="font-semibold text-indigo-700">当前已封装 L4 + L7</span>
+                ：尚未套上 <span className="font-mono text-slate-800">{missingLayerLabels.join(' / ')}</span> 首部（下一跳将添加 IP 头）。
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-sky-700">当前已封装 L3 + L4 + L7</span>
+                ：暂未封装 <span className="font-mono text-slate-800">L2 MAC 帧头</span>（主机内回环 / TUN / 待出物理网卡）。
+              </>
+            )}
+          </div>
+        )}
+
         {/* Hex Bytes Matrix */}
         <div className="flex flex-wrap gap-1 rounded-md bg-slate-50 p-2 font-mono text-[11px]">
-          {currentStage.frame.bytes.map((byte, idx) => {
+          {encap.bytes.map((byte, idx) => {
             const owner = byteOwnerMap.get(idx);
             const isSelected = owner && activeProv && owner.id === activeProv.id;
             const colorCls = owner

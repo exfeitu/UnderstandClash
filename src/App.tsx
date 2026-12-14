@@ -1,49 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { ClashControls } from './components/ClashControls';
-import { ClashInspector } from './components/ClashInspector';
-import { ClashTopology } from './components/ClashTopology';
 import { DependencyGraphView } from './components/DependencyGraphView';
-import { DualNicControls } from './components/DualNicControls';
-import { DualNicInspector } from './components/DualNicInspector';
-import { DualNicTopology } from './components/DualNicTopology';
-import { GuidedLabBar } from './components/GuidedLabBar';
+import {
+  computeLiveStatusNote,
+  Interactive2DLabView,
+  type ClashInspectorTab,
+} from './components/Interactive2DLabView';
 import { KnowledgeDrawer } from './components/KnowledgeDrawer';
 import { MasteryDashboard } from './components/MasteryDashboard';
 import { NodeStudyWorkspace } from './components/NodeStudyWorkspace';
-import { PacketLabInspector, type PacketWorkbenchTab } from './components/PacketLabInspector';
+import type { PacketWorkbenchTab } from './components/PacketLabInspector';
 import { PacketLifecycle3D } from './components/PacketLifecycle3D';
-import { StepController } from './components/StepController';
 import { TopBar, type AppView } from './components/TopBar';
-import {
-  CURRICULUM_NODE_MAP,
-  CURRICULUM_NODES,
-  CURRICULUM_STAGES,
-} from './curriculum/curriculumData';
-import {
-  applyActivityUpdate,
-  applyAssessmentResult,
-  computeDashboardSummary,
-  evaluateGraduationReadiness,
-  getNodeProgress,
-  markNeedsReview,
-} from './curriculum/masteryEngine';
-import type { CurriculumNode, NodeProgressRecord, ProgressMap } from './curriculum/types';
-import {
-  auth,
-  ensureUserProfile,
-  loadUserMasteryMap,
-  saveUserMasteryNode,
-  signInWithGoogle,
-  signOutUser,
-} from './firebase';
-import { SOURCE_CODE_DEEP_DIVES } from './knowledge/clashSourceCode';
+import { CURRICULUM_NODE_MAP, CURRICULUM_NODES } from './curriculum/curriculumData';
+import { getNodeProgress } from './curriculum/masteryEngine';
+import type { CurriculumNode } from './curriculum/types';
+import { useMasteryProgress } from './hooks/useMasteryProgress';
 import {
   CLASH_GUIDED_LABS,
   DUAL_NIC_GUIDED_LABS,
   KNOWLEDGE_BASE,
   explainRouteEntry,
-  getPacketXRay,
   type GuidedExperiment,
   type KnowledgeArticle,
   type KnowledgeTopicId,
@@ -68,8 +44,6 @@ import type {
   RouteEntry,
 } from './simulation/types';
 
-const LOCAL_STORAGE_KEY = 'clash_mastery_progress_v1';
-
 const INITIAL_DUAL_CONFIG: DualNicConfig = {
   wifiEnabled: true,
   ethGatewayEnabled: false,
@@ -78,121 +52,33 @@ const INITIAL_DUAL_CONFIG: DualNicConfig = {
 };
 
 const INITIAL_CLASH_CONFIG: ClashConfig = {
-  inboundMode: 'tun',
+  inboundMode: 'system_proxy',
   dnsMode: 'fake_ip',
   geoipBeforeDomain: false,
   geoipNoResolve: true,
   allowLan: false,
 };
 
-type ClashInspectorTab = 'connections' | 'dns' | 'rules' | 'routes';
-
-function loadLocalProgress(): ProgressMap {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as ProgressMap;
-    }
-  } catch {
-    // Ignore malformed local storage
-  }
-  return {};
-}
-
-function saveLocalProgress(map: ProgressMap): void {
-  try {
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore quota errors in private browsing
-  }
-}
-
-function mergeProgressMaps(localMap: ProgressMap, cloudMap: ProgressMap): ProgressMap {
-  const merged: ProgressMap = { ...localMap };
-  for (const [nodeId, cloudRec] of Object.entries(cloudMap)) {
-    const localRec = merged[nodeId];
-    if (!localRec) {
-      merged[nodeId] = cloudRec;
-    } else if (
-      cloudRec.verificationCount > localRec.verificationCount ||
-      cloudRec.updatedAt > localRec.updatedAt
-    ) {
-      merged[nodeId] = {
-        ...cloudRec,
-        lastAssessment: cloudRec.lastAssessment ?? localRec.lastAssessment,
-      };
-    }
-  }
-  return merged;
-}
-
-function computeLiveStatusNote(
-  topicId: KnowledgeTopicId,
-  dualConfig: DualNicConfig,
-  clashConfig: ClashConfig
-): string | undefined {
-  switch (topicId) {
-    case 'nic-wifi':
-    case 'wifi-failover':
-      return dualConfig.wifiEnabled
-        ? 'Wi-Fi 在线 (192.168.1.100 · 默认路由 0.0.0.0/0 正常生效)'
-        : 'Wi-Fi 已断开 (0.0.0.0/0 外网默认路由已从内核移除)';
-    case 'nic-eth':
-    case 'eth-gateway-danger':
-      return dualConfig.ethGatewayEnabled
-        ? '危险：已误填内网默认网关 192.168.50.1 (新增 0.0.0.0/0 路由，断网时会泄漏外网包)'
-        : '安全：默认网关留空，仅存在 192.168.50.0/24 直连路由，内网绝对纯净';
-    case 'static-route-cmd':
-    case 'subnet':
-      return dualConfig.staticRouteEnabled
-        ? '已添加永久静态路由 10.0.0.0/24 → 192.168.50.1 (前缀 /24 胜过 /0)'
-        : '未添加 10.0.0.0/24 静态路由，发往 10.0.0.5 的包会落入 0.0.0.0/0 走错出口';
-    case 'ics-isolation':
-      return dualConfig.icsEnabled
-        ? '已开启 ICS / 网桥转发 (IPEnableRouter=1)，内外网隔离墙已打通'
-        : '默认关闭 IP 转发 (IPEnableRouter=0)，Windows 严格拦截来自内网的代转发外网包';
-    case 'tun-nic':
-    case 'tun-split-route':
-    case 'system-proxy-vs-tun':
-      return clashConfig.inboundMode === 'tun'
-        ? '当前为 TUN 虚拟网卡模式：系统路由表已注入 0.0.0.0/1 + 128.0.0.0/1 全局接管'
-        : '当前为系统代理模式 (:7890)：未修改系统路由表，游戏/终端等进程会直接绕过';
-    case 'clash-dns':
-    case 'fakeip-principle':
-      return clashConfig.dnsMode === 'fake_ip'
-        ? '当前为 Fake-IP 模式：0ms 签发 198.18.0.x 假 IP 并写入内存小本本'
-        : '当前为传统 Real-IP 模式：需向上游 223.5.5.5 查询真实 IP，延迟更高';
-    case 'clash-rules':
-    case 'geoip-no-resolve-trap':
-      return clashConfig.geoipBeforeDomain
-        ? clashConfig.geoipNoResolve
-          ? 'GEOIP,CN 已置顶，但已附加 no-resolve（跳过纯域名解析，无 DNS 泄露）'
-          : '高危陷阱已触发：GEOIP,CN 置顶且未加 no-resolve，域名请求将被迫暂停查本地 DNS！'
-        : `标准安全顺序：域名规则在前，GEOIP,CN 在后${clashConfig.geoipNoResolve ? '（带 no-resolve）' : ''}`;
-    case 'lan-device':
-    case 'allow-lan-principle':
-      return clashConfig.allowLan
-        ? 'Allow LAN 已开启：监听 0.0.0.0:7890，允许同局域网设备接入代理'
-        : 'Allow LAN 已关闭：仅监听 127.0.0.1:7890，局域网设备连接会被 TCP RST 拒绝';
-    default:
-      return undefined;
-  }
-}
-
 export default function App() {
-  // Primary platform view (3D Packet Lifecycle Studio by default, all 5 views 1-click accessible)
   const [activeView, setActiveView] = useState<AppView>('packet-3d');
   const [selectedNodeId, setSelectedNodeId] = useState<string>('tcp-ip');
 
-  // Mastery progress state (localStorage immediately + Firestore cloud sync when signed in)
-  const [progressMap, setProgressMap] = useState<ProgressMap>(() => loadLocalProgress());
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const {
+    progressMap,
+    authUser,
+    authLoading,
+    syncNotice,
+    setSyncNotice,
+    dashboardSummary,
+    graduationReadiness,
+    handleSignIn,
+    handleSignOut,
+    updateNodeActivity,
+    recordAssessmentResult,
+    markNodeNeedsReview,
+  } = useMasteryProgress();
 
-  // Interactive Lab state (Mode 1 Dual-NIC & Mode 2 Clash)
+  // Interactive 2D Lab state (Mode 1 Dual-NIC & Mode 2 Clash)
   const [mode, setMode] = useState<LabMode>('dual-nic');
   const [playbackMode, setPlaybackMode] = useState<'auto' | 'step'>('auto');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -225,75 +111,6 @@ export default function App() {
   const loggedSimIdRef = useRef<string | null>(null);
   const appliedFakeStepRef = useRef<string>('');
 
-  // Firebase Auth readiness gate & cloud sync
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setAuthUser(user);
-      if (user && user.emailVerified) {
-        try {
-          await ensureUserProfile(user);
-          const cloudMap = await loadUserMasteryMap(user.uid);
-          setProgressMap((prev) => {
-            const merged = mergeProgressMaps(prev, cloudMap);
-            saveLocalProgress(merged);
-            return merged;
-          });
-          setSyncNotice(null);
-        } catch (err) {
-          console.error('[CloudSync] Failed to load Firestore mastery records:', err);
-          setSyncNotice('云端掌握记录读取受限，当前已自动切换为本地持久化模式。');
-        }
-      }
-      setAuthLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  const persistNodeChange = useCallback(
-    (nextRecord: NodeProgressRecord, action: 'activity' | 'assessment' | 'review') => {
-      setProgressMap((prev) => {
-        const nextMap: ProgressMap = { ...prev, [nextRecord.nodeId]: nextRecord };
-        saveLocalProgress(nextMap);
-        return nextMap;
-      });
-
-      if (authUser && authUser.emailVerified) {
-        void saveUserMasteryNode(authUser.uid, nextRecord, action).catch((err) => {
-          console.error('[CloudSync] Failed to write Firestore mastery node:', err);
-          setSyncNotice('本次云端同步未完成，进度已可靠保存在本地浏览器中。');
-        });
-      }
-    },
-    [authUser]
-  );
-
-  const handleSignIn = useCallback(async () => {
-    setSyncNotice(null);
-    setAuthLoading(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google 登录取消或失败';
-      setSyncNotice(`未完成 Google 登录：${msg}`);
-      setAuthLoading(false);
-    }
-  }, []);
-
-  const handleSignOut = useCallback(async () => {
-    setSyncNotice(null);
-    await signOutUser();
-  }, []);
-
-  const dashboardSummary = useMemo(
-    () => computeDashboardSummary(CURRICULUM_STAGES, CURRICULUM_NODES, progressMap),
-    [progressMap]
-  );
-
-  const graduationReadiness = useMemo(
-    () => evaluateGraduationReadiness(CURRICULUM_NODES, progressMap),
-    [progressMap]
-  );
-
   const selectedNode = CURRICULUM_NODE_MAP[selectedNodeId] ?? CURRICULUM_NODES[0];
   const selectedNodeProgress = getNodeProgress(progressMap, selectedNode.id);
 
@@ -306,48 +123,12 @@ export default function App() {
       if (typeof step === 'number') {
         const current = getNodeProgress(progressMap, nodeId);
         if (current.activeStep !== step) {
-          const updated = applyActivityUpdate(current, { activeStep: step });
-          persistNodeChange(updated, 'activity');
+          updateNodeActivity(nodeId, { activeStep: step });
         }
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [progressMap, persistNodeChange]
-  );
-
-  const handleUpdateNodeActivity = useCallback(
-    (
-      nodeId: string,
-      patch: Partial<
-        Pick<
-          NodeProgressRecord,
-          'readingCompleted' | 'notesCompleted' | 'labCompleted' | 'studyNotes' | 'activeStep'
-        >
-      >
-    ) => {
-      const current = getNodeProgress(progressMap, nodeId);
-      const updated = applyActivityUpdate(current, patch);
-      persistNodeChange(updated, 'activity');
-    },
-    [progressMap, persistNodeChange]
-  );
-
-  const handleNodeAssessmentResult = useCallback(
-    (nodeId: string, rawOutcome: Parameters<typeof applyAssessmentResult>[1]) => {
-      const current = getNodeProgress(progressMap, nodeId);
-      const updated = applyAssessmentResult(current, rawOutcome);
-      persistNodeChange(updated, 'assessment');
-    },
-    [progressMap, persistNodeChange]
-  );
-
-  const handleMarkNodeNeedsReview = useCallback(
-    (nodeId: string) => {
-      const current = getNodeProgress(progressMap, nodeId);
-      const updated = markNeedsReview(current);
-      persistNodeChange(updated, 'review');
-    },
-    [progressMap, persistNodeChange]
+    [progressMap, updateNodeActivity]
   );
 
   const dualRoutes = useMemo(() => buildDualNicRouteTable(dualConfig), [dualConfig]);
@@ -384,7 +165,7 @@ export default function App() {
     }
   }, [mode, clashSim, clashStep]);
 
-  // Auto-play timer
+  // Auto-play timer for 2D Lab
   useEffect(() => {
     if (!isPlaying || playbackMode !== 'auto') return;
     if (activeTotalSteps === 0 || activeStep >= activeTotalSteps - 1) {
@@ -614,20 +395,6 @@ export default function App() {
     }
   }, [mode]);
 
-  const activeHop =
-    mode === 'dual-nic' ? dualSim?.hops[dualStep] : clashSim?.hops[clashStep];
-  const activeScenarioName =
-    mode === 'dual-nic' ? dualSim?.scenarioName : clashSim?.scenarioName;
-  const activeTargetDisplay =
-    mode === 'dual-nic' ? dualSim?.targetDisplay : clashSim?.targetDisplay;
-
-  const activeNodeTopicId = activeHop?.nodeId as KnowledgeTopicId | undefined;
-  const activeNodeArticle = activeNodeTopicId ? KNOWLEDGE_BASE[activeNodeTopicId] : undefined;
-  const packetXRay =
-    activeHop && activeTargetDisplay
-      ? getPacketXRay(mode, activeHop.nodeId, activeHop.packetLabel, activeTargetDisplay)
-      : null;
-
   const liveStatusNote = drawerArticle
     ? computeLiveStatusNote(drawerArticle.id, dualConfig, clashConfig)
     : undefined;
@@ -721,9 +488,9 @@ export default function App() {
               progress={selectedNodeProgress}
               progressMap={progressMap}
               onSelectNode={handleOpenStudyNode}
-              onUpdateActivity={handleUpdateNodeActivity}
-              onAssessmentResult={handleNodeAssessmentResult}
-              onMarkNeedsReview={handleMarkNodeNeedsReview}
+              onUpdateActivity={updateNodeActivity}
+              onAssessmentResult={recordAssessmentResult}
+              onMarkNeedsReview={markNodeNeedsReview}
               onOpenInteractiveLab={handleOpenInteractiveLabFromNode}
               onOpenKnowledgeTopic={handleInspectTopic}
               onBackToDashboard={() => setActiveView('dashboard')}
@@ -731,183 +498,57 @@ export default function App() {
           )}
 
           {activeView === 'labs' && (
-            <div className="space-y-4">
-              {/* Lab Sub-Mode Switcher (Dual-NIC vs Clash Core) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    交互式网络底层与 Clash / Mihomo 原理实验室
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    配合九大知识阶段动手验证：点击拓扑节点或规则即可展开小白原理与 Go 核心源码剖析。
-                  </p>
-                </div>
-                <div
-                  role="tablist"
-                  aria-label="实验室模式切换"
-                  className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 sm:flex sm:w-auto"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === 'dual-nic'}
-                    onClick={() => handleModeChange('dual-nic')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      mode === 'dual-nic'
-                        ? 'bg-white text-sky-700 shadow-xs ring-1 ring-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    模式一：物理双网卡与纯净内网
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === 'clash'}
-                    onClick={() => handleModeChange('clash')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      mode === 'clash'
-                        ? 'bg-white text-violet-700 shadow-xs ring-1 ring-violet-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    模式二：Clash 虚拟网卡与全链路透视
-                  </button>
-                </div>
-              </div>
-
-            <GuidedLabBar
+            <Interactive2DLabView
               mode={mode}
-              labs={mode === 'dual-nic' ? DUAL_NIC_GUIDED_LABS : CLASH_GUIDED_LABS}
+              onModeChange={handleModeChange}
               activeLabId={activeLabId}
-              onSelectLab={handleRunGuidedLab}
-              onOpenQuickGuide={handleInspectTopic}
+              onRunGuidedLab={handleRunGuidedLab}
+              dualConfig={dualConfig}
+              onDualConfigChange={handleDualConfigChange}
+              dualSim={dualSim}
+              dualStep={dualStep}
+              dualRoutes={dualRoutes}
+              onLaunchDualPacket={handleLaunchDualPacket}
+              onSelectDualStep={(idx) => {
+                setIsPlaying(false);
+                setDualStep(idx);
+              }}
+              clashConfig={clashConfig}
+              onClashConfigChange={handleClashConfigChange}
+              clashSim={clashSim}
+              clashStep={clashStep}
+              clashRoutes={clashRoutes}
+              clashRules={clashRules}
+              connections={connections}
+              fakeIpRecords={fakeIpRecords}
+              clashInspectorTab={clashInspectorTab}
+              onClashInspectorTabChange={setClashInspectorTab}
+              onLaunchClashPacket={handleLaunchClashPacket}
+              onSelectClashStep={(idx) => {
+                setIsPlaying(false);
+                setClashStep(idx);
+              }}
+              onClearClashHistory={() => {
+                setConnections([]);
+                setFakeIpRecords([]);
+              }}
+              playbackMode={playbackMode}
+              onPlaybackModeChange={handlePlaybackModeChange}
+              isPlaying={isPlaying}
+              onTogglePlay={handleTogglePlay}
+              onStepDelta={handleStepDelta}
+              onReplay={handleReplay}
+              drawerArticle={drawerArticle}
+              onInspectTopic={handleInspectTopic}
+              onInspectRoute={handleInspectRoute}
+              packetWorkbenchTab={packetWorkbenchTab}
+              onPacketWorkbenchTabChange={setPacketWorkbenchTab}
+              onOpenPacketWorkbench={handleOpenPacketWorkbench}
+              packetWorkbenchRef={packetWorkbenchRef}
+              currentPacketFrame={currentPacketFrame}
+              prevPacketFrame={prevPacketFrame}
             />
-
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-              <div className="lg:col-span-4">
-                {mode === 'dual-nic' ? (
-                  <DualNicControls
-                    config={dualConfig}
-                    onChangeConfig={handleDualConfigChange}
-                    activeScenario={dualSim?.scenarioId ?? null}
-                    onLaunchPacket={handleLaunchDualPacket}
-                    onInspectTopic={handleInspectTopic}
-                  />
-                ) : (
-                  <ClashControls
-                    config={clashConfig}
-                    onChangeConfig={handleClashConfigChange}
-                    activeScenario={clashSim?.scenarioId ?? null}
-                    onLaunchPacket={handleLaunchClashPacket}
-                    onInspectTopic={handleInspectTopic}
-                  />
-                )}
-              </div>
-
-              <div className="space-y-4 lg:col-span-8">
-                {mode === 'dual-nic' ? (
-                  <DualNicTopology
-                    config={dualConfig}
-                    simulation={dualSim}
-                    currentStep={dualStep}
-                    selectedTopicId={drawerArticle?.id ?? null}
-                    onInspectTopic={handleInspectTopic}
-                  />
-                ) : (
-                  <ClashTopology
-                    config={clashConfig}
-                    simulation={clashSim}
-                    currentStep={clashStep}
-                    selectedTopicId={drawerArticle?.id ?? null}
-                    onInspectTopic={handleInspectTopic}
-                  />
-                )}
-
-                <StepController
-                  playbackMode={playbackMode}
-                  onPlaybackModeChange={handlePlaybackModeChange}
-                  isPlaying={isPlaying}
-                  onTogglePlay={handleTogglePlay}
-                  currentStep={activeStep}
-                  totalSteps={activeTotalSteps}
-                  onPrevStep={() => handleStepDelta(-1)}
-                  onNextStep={() => handleStepDelta(1)}
-                  onReplay={handleReplay}
-                  activeHop={activeHop}
-                  scenarioName={activeScenarioName}
-                  packetXRay={packetXRay}
-                  currentNodeTitle={activeNodeArticle?.title.split(' (')[0]}
-                  hasSourceCode={Boolean(
-                    activeNodeTopicId && SOURCE_CODE_DEEP_DIVES[activeNodeTopicId]
-                  )}
-                  onInspectCurrentNode={
-                    activeNodeTopicId
-                      ? (tab) => handleInspectTopic(activeNodeTopicId, tab)
-                      : undefined
-                  }
-                  onOpenPacketWorkbench={handleOpenPacketWorkbench}
-                />
-              </div>
-            </div>
-
-            {/* Wire-Level Interactive Packet Dissector & Mutation Sandbox */}
-            <div ref={packetWorkbenchRef} className="scroll-mt-20">
-              <PacketLabInspector
-                mode={mode}
-                currentFrame={currentPacketFrame}
-                prevFrame={prevPacketFrame}
-                dualConfig={dualConfig}
-                clashConfig={clashConfig}
-                activeTab={packetWorkbenchTab}
-                onTabChange={setPacketWorkbenchTab}
-                onLaunchDefaultPacket={() => {
-                  if (mode === 'dual-nic') {
-                    handleLaunchDualPacket('baidu');
-                  } else {
-                    handleLaunchClashPacket('chrome_google');
-                  }
-                }}
-              />
-            </div>
-
-            {mode === 'dual-nic' ? (
-              <DualNicInspector
-                routes={dualRoutes}
-                simulation={dualSim}
-                currentStep={dualStep}
-                onSelectStep={(idx) => {
-                  setIsPlaying(false);
-                  setDualStep(idx);
-                }}
-                onInspectRoute={handleInspectRoute}
-                onInspectTopic={handleInspectTopic}
-              />
-            ) : (
-              <ClashInspector
-                config={clashConfig}
-                routes={clashRoutes}
-                rules={clashRules}
-                connections={connections}
-                fakeIpRecords={fakeIpRecords}
-                simulation={clashSim}
-                currentStep={clashStep}
-                onSelectStep={(idx) => {
-                  setIsPlaying(false);
-                  setClashStep(idx);
-                }}
-                onClearHistory={() => {
-                  setConnections([]);
-                  setFakeIpRecords([]);
-                }}
-                onInspectRoute={handleInspectRoute}
-                onInspectTopic={handleInspectTopic}
-                activeTab={clashInspectorTab}
-                onTabChange={setClashInspectorTab}
-              />
-            )}
-          </div>
-        )}
+          )}
         </main>
       )}
 

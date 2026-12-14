@@ -189,6 +189,7 @@ export interface DeviceRuntimeConfig {
   snatEnabled?: boolean;
   vlanId?: number;
   cdnCacheHit?: boolean;
+  firewallAction?: 'ALLOW' | 'DENY';
 }
 
 export interface CustomTopologyState {
@@ -203,30 +204,40 @@ export function createDefaultTopologyState(): CustomTopologyState {
     cables: [
       { id: 'c-pc-ap', from: 'pc-host', to: 'wifi-ap', medium: 'wifi' },
       { id: 'c-ap-sw', from: 'wifi-ap', to: 'lan-switch', medium: 'ethernet' },
-      { id: 'c-pc-sw', from: 'pc-host', to: 'lan-switch', medium: 'ethernet' },
+      { id: 'c-pc-dsw', from: 'pc-host', to: 'desk-switch', medium: 'ethernet' },
+      { id: 'c-dsw-sw', from: 'desk-switch', to: 'lan-switch', medium: 'ethernet' },
       { id: 'c-sw-nas', from: 'lan-switch', to: 'lan-nas', medium: 'ethernet' },
-      { id: 'c-sw-rtr', from: 'lan-switch', to: 'home-router', medium: 'ethernet' },
+      { id: 'c-sw-fw', from: 'lan-switch', to: 'home-firewall', medium: 'ethernet' },
+      { id: 'c-fw-rtr', from: 'home-firewall', to: 'home-router', medium: 'ethernet' },
       { id: 'c-rtr-ont', from: 'home-router', to: 'fiber-ont', medium: 'ethernet' },
-      { id: 'c-ont-isp', from: 'fiber-ont', to: 'isp-gateway', medium: 'fiber' },
+      { id: 'c-ont-isp', from: 'fiber-ont', to: 'olt-switch', medium: 'fiber' },
+      { id: 'c-olt-isp', from: 'olt-switch', to: 'isp-gateway', medium: 'fiber' },
       { id: 'c-isp-dns', from: 'isp-gateway', to: 'dns-server', medium: 'fiber' },
       { id: 'c-isp-jpixp', from: 'isp-gateway', to: 'jp-ixp', medium: 'fiber' },
       { id: 'c-jpixp-usixp', from: 'jp-ixp', to: 'us-ixp', medium: 'submarine' },
-      { id: 'c-usixp-proxy', from: 'us-ixp', to: 'proxy-server', medium: 'fiber' },
-      { id: 'c-proxy-cdn', from: 'proxy-server', to: 'cdn-edge', medium: 'fiber' },
-      { id: 'c-jpixp-cdn', from: 'jp-ixp', to: 'cdn-edge', medium: 'fiber' },
+      { id: 'c-usixp-tor', from: 'us-ixp', to: 'dc-tor-switch', medium: 'fiber' },
+      { id: 'c-tor-proxy', from: 'dc-tor-switch', to: 'proxy-server', medium: 'fiber' },
+      { id: 'c-proxy-cfw', from: 'proxy-server', to: 'cloud-firewall', medium: 'fiber' },
+      { id: 'c-jpixp-cfw', from: 'jp-ixp', to: 'cloud-firewall', medium: 'fiber' },
+      { id: 'c-cfw-cdn', from: 'cloud-firewall', to: 'cdn-edge', medium: 'fiber' },
       { id: 'c-cdn-origin', from: 'cdn-edge', to: 'public-server', medium: 'fiber' },
     ],
     deviceConfigs: {
       'pc-host': { ipAddress: '192.168.1.105' },
+      'desk-switch': { ipAddress: 'L2 书房交换机', vlanId: 10 },
       'wifi-ap': { ipAddress: 'L2 网桥', vlanId: 10 },
-      'lan-switch': { ipAddress: 'L2 交换机', vlanId: 10 },
+      'lan-switch': { ipAddress: 'L2 核心交换机', vlanId: 10 },
       'lan-nas': { ipAddress: '192.168.50.10' },
+      'home-firewall': { ipAddress: '透明 SPI (L1~L4)', firewallAction: 'ALLOW' },
       'home-router': { ipAddress: '192.168.1.1', wanIp: '126.158.42.19', snatEnabled: true },
       'fiber-ont': { ipAddress: 'L2 光猫 ONU' },
+      'olt-switch': { ipAddress: 'L2 10G OLT 汇聚', vlanId: 100 },
       'isp-gateway': { ipAddress: '126.158.0.1' },
       'jp-ixp': { ipAddress: '129.250.4.18' },
       'us-ixp': { ipAddress: '129.250.3.210' },
+      'dc-tor-switch': { ipAddress: 'L2 100G 架顶 Leaf', vlanId: 200 },
       'proxy-server': { ipAddress: '45.77.120.88', snatEnabled: true },
+      'cloud-firewall': { ipAddress: '云园区 NGFW (L1~L4)', firewallAction: 'ALLOW' },
       'cdn-edge': { ipAddress: '104.16.132.229', cdnCacheHit: true },
       'public-server': { ipAddress: '142.250.190.46' },
       'dns-server': { ipAddress: '223.5.5.5' },
@@ -291,11 +302,11 @@ const CUSTOM_SLOTS: Array<[number, number]> = [
 ];
 
 /**
- * Dynamically creates a brand-new 3D Workstation PC, L2 Switch, or L3 Router
+ * Dynamically creates a brand-new 3D Workstation PC, L2 Switch, L1~L4 Firewall, or L3 Router
  * with realistic OSI layer boundaries and non-overlapping studio floor coordinates.
  */
 export function createCustomDeviceSpec(
-  kind: 'host' | 'switch' | 'router',
+  kind: 'host' | 'switch' | 'router' | 'firewall',
   existingDevices: Record<string, Device3DSpec>
 ): { spec: Device3DSpec; defaultConfig: DeviceRuntimeConfig; autoConnectTo: string } {
   const existingList = Object.values(existingDevices);
@@ -452,6 +463,76 @@ export function createCustomDeviceSpec(
             packetAction: '二层 MAC 转发 · TTL 不变',
             accentHex: '#0891b2',
             accentNum: 0x0891b2,
+          },
+        ],
+      },
+    };
+  }
+
+  if (kind === 'firewall') {
+    return {
+      autoConnectTo: 'lan-switch',
+      defaultConfig: { ipAddress: `透明 SPI #${sameKindCount}`, firewallAction: 'ALLOW' },
+      spec: {
+        id,
+        name: `自定义状态防火墙 #${sameKindCount} (Stateful NGFW)`,
+        shortLabel: `扩展防火墙 #${sameKindCount}`,
+        category: 'firewall',
+        ipLabel: `透明串接 · L1~L4 五元组状态检测 · ACL 策略`,
+        maxLayer: 'L4',
+        layerCapabilityBadge: '支持 L1~L4（状态检测防火墙）',
+        unpackedBoundaryNote: `你新增的第 ${sameKindCount} 台硬件状态防火墙：串接在链路中可深度查验 L3 源/目的 IP 与 L4 TCP/UDP 端口及 SYN/ACK 标志位，支持一键切换放行 (ALLOW) 或拦截 (DENY)，且不扣减 TTL、不拆解 L7 TLS 密文！`,
+        x,
+        z,
+        lat: geo.lat,
+        lon: geo.lon,
+        width: 2.2,
+        depth: 1.6,
+        closedHeight: 1.15,
+        accentHex: '#e11d48',
+        accentNum: 0xe11d48,
+        focusCamPos: [x, 5.2, z + 7.4],
+        focusCamTarget: [x, 1.2, z],
+        supportedLayers: [
+          {
+            layer: 'L1',
+            code: 'L1',
+            title: '物理层 (Trust 内网口 ⇄ Untrust 外网口)',
+            subtitle: '双电口/光口串接透明网桥 (Bump-in-the-wire)',
+            roleInDevice: '以硬件旁路保护串接在线路中，实现线速入站/出站比特流转发。',
+            packetAction: '串接安全口物理透传',
+            accentHex: '#d97706',
+            accentNum: 0xd97706,
+          },
+          {
+            layer: 'L2',
+            code: 'L2',
+            title: '数据链路层 (透明桥接 · 保留 MAC)',
+            subtitle: '不改写 MAC 地址 · 对路由器透明隐身',
+            roleInDevice: '将入站帧送入安全引擎深度检查，放行后原样从出口转发。',
+            packetAction: '透明网桥送检',
+            accentHex: '#0891b2',
+            accentNum: 0x0891b2,
+          },
+          {
+            layer: 'L3',
+            code: 'L3',
+            title: '网络层 (IP 黑白名单 & 防欺骗检查)',
+            subtitle: '核验源/目的 IP 与校验和 · TTL 保持不变',
+            roleInDevice: '读取 20B IPv4 首部检查源/目的地址合法性，透明模式不扣减 TTL。',
+            packetAction: '校验 IP 策略 · TTL 不变',
+            accentHex: '#0284c7',
+            accentNum: 0x0284c7,
+          },
+          {
+            layer: 'L4',
+            code: 'L4',
+            title: '传输层 (五元组 Conntrack 状态表 & ACL 裁决)',
+            subtitle: '校验 TCP/UDP 端口与 SYN/ACK · ALLOW / DENY',
+            roleInDevice: '比对安全策略与连接状态表：放行 (ALLOW) 或立即静默丢包 (DROP)，绝不解密 L7 TLS！',
+            packetAction: 'L4 状态检测 · ALLOW / DROP',
+            accentHex: '#e11d48',
+            accentNum: 0xe11d48,
           },
         ],
       },
@@ -699,11 +780,18 @@ export function executePcTerminalCommand(
         ? 'cdn-edge'
         : 'public-server';
 
+  const pathExclude = isLan
+    ? new Set(['wifi-ap', 'home-firewall', 'home-router', 'fiber-ont'])
+    : useProxy
+      ? new Set(['cloud-firewall', 'cdn-edge', 'public-server', 'dns-server', 'lan-nas'])
+      : new Set(['proxy-server', 'us-ixp', 'dc-tor-switch', 'dns-server', 'lan-nas']);
+
   const wiredPath = findWiredDevicePath(
     ctx.topology.cables,
     ctx.sourceDeviceId,
     targetNodeId,
-    ctx.allDevices
+    ctx.allDevices,
+    pathExclude
   );
 
   if (cmd === 'nslookup' || cmd === 'dig') {
@@ -763,6 +851,19 @@ export function executePcTerminalCommand(
         triggerDomain: resolvedDomain,
       };
     }
+    const blockedFwId = wiredPath.find(
+      (id) => ctx.allDevices[id]?.category === 'firewall' && ctx.topology.deviceConfigs[id]?.firewallAction === 'DENY'
+    );
+    if (blockedFwId) {
+      return {
+        lines: [
+          `PING ${resolvedDomain} from ${ctx.sourceIp}:`,
+          `Request timeout — [FIREWALL DROP] 被「${ctx.allDevices[blockedFwId]?.shortLabel}」L4 安全策略拦截 (ACL DENY)！`,
+          `提示: 可在「自定义组网 → 设备参数配置」将该防火墙策略切回 ALLOW 放行。`,
+        ],
+        triggerDomain: resolvedDomain,
+      };
+    }
     const targetIp = isLan
       ? '192.168.50.10'
       : ctx.tunEnabled && ctx.fakeIpEnabled
@@ -789,7 +890,7 @@ export function executePcTerminalCommand(
     if (!wiredPath) {
       lines.push(
         ` 1  * * *  物理链路已断开，无法到达下一跳网关！`,
-        `提示: 交换机/Wi-Fi AP/光猫属于纯 L2 设备不会出现在 traceroute 中；请检查「自定义组网」接线。`
+        `提示: 交换机/Wi-Fi AP/光猫/透明防火墙不扣减 TTL，不会出现在 traceroute 中；请检查「自定义组网」接线。`
       );
       return { lines, triggerDomain: resolvedDomain };
     }
@@ -803,6 +904,14 @@ export function executePcTerminalCommand(
     for (let i = 1; i < fullPath.length; i++) {
       const dev = ctx.allDevices[fullPath[i]];
       if (!dev) continue;
+      if (dev.category === 'firewall') {
+        if (ctx.topology.deviceConfigs[dev.id]?.firewallAction === 'DENY') {
+          lines.push(` ${String(hopNum).padStart(2, ' ')}  * * *   [FIREWALL DROP] 被「${dev.shortLabel}」L4 策略丢弃！`);
+          return { lines, triggerDomain: resolvedDomain };
+        }
+        // Transparent inline SPI firewalls do not decrement TTL, so they remain invisible to traceroute!
+        continue;
+      }
       // Authentic networking physics: L2-only devices (AP / Switch / ONT) do NOT decrement TTL so they are invisible to traceroute!
       if (dev.maxLayer === 'L2') continue;
       const ip = ctx.topology.deviceConfigs[dev.id]?.ipAddress ?? dev.ipLabel.split(' ')[0];
@@ -815,7 +924,7 @@ export function executePcTerminalCommand(
       );
       hopNum += 1;
     }
-    lines.push(`注: Wi-Fi AP / 交换机 / 光猫属于 L2 设备不扣减 TTL，因此真实 traceroute 中它们是“隐身”的！`);
+    lines.push(`注: Wi-Fi AP / 各级交换机 / 光猫 / 透明防火墙不扣减 TTL，因此真实 traceroute 中它们是“隐身”的！`);
     return { lines, triggerDomain: resolvedDomain };
   }
 
@@ -829,6 +938,17 @@ export function executePcTerminalCommand(
     if (ruleMatch.action === 'REJECT' && ctx.tunEnabled) {
       return {
         lines: [`curl: (7) Failed to connect — Clash 规则 ${ruleMatch.matchedRule} 已拦截`],
+        triggerDomain: resolvedDomain,
+      };
+    }
+    const blockedFwId = wiredPath.find(
+      (id) => ctx.allDevices[id]?.category === 'firewall' && ctx.topology.deviceConfigs[id]?.firewallAction === 'DENY'
+    );
+    if (blockedFwId) {
+      return {
+        lines: [
+          `curl: (28) Connection timed out — [FIREWALL DROP] 被「${ctx.allDevices[blockedFwId]?.shortLabel}」L4 ACL 策略拦截！`,
+        ],
         triggerDomain: resolvedDomain,
       };
     }

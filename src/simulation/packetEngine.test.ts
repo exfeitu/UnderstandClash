@@ -12,6 +12,7 @@ import {
   verifyIpv4Checksum,
   type PacketDraft,
 } from './packetEngine';
+import type { ClashConfig } from './types';
 
 test('RFC 1071 IPv4 checksum calculation matches textbook vector and verifies to 0xFFFF', () => {
   // Standard RFC 1071 / Wikipedia IPv4 header example: expected checksum 0xB861
@@ -144,3 +145,22 @@ test('Interactive packet sandbox accurately evaluates corrupted checksum, TTL=0,
     assert.ok(field.byteStart >= 0 && field.byteStart + field.byteLength <= frame.bytes.length);
   }
 });
+
+test('2D Clash System Proxy Chrome origin hop uses 127.0.0.1:7890 HTTP CONNECT instead of TUN Fake-IP', () => {
+  const sysCfg: ClashConfig = {
+    inboundMode: 'system_proxy',
+    dnsMode: 'fake_ip',
+    geoipBeforeDomain: false,
+    geoipNoResolve: true,
+    allowLan: false,
+  };
+  const sim = simulateClashPacket('chrome_google', sysCfg, 1);
+  const chromeHop = sim.hops.find((h) => h.nodeId === 'chrome');
+  assert.ok(chromeHop, 'Expected chrome origin hop');
+  const frame = buildClashHopPacket('chrome_google', chromeHop, sysCfg);
+  assert.equal(frame.draft.dstIp, '127.0.0.1');
+  assert.equal(frame.draft.dstPort, 7890);
+  assert.equal(frame.draft.l7Type, 'HTTP_CONNECT');
+  assert.ok(!frame.summary.includes('TUN'), `Loopback summary must not claim TUN: ${frame.summary}`);
+});
+

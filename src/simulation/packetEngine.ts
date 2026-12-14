@@ -684,9 +684,24 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
 
     bytes.push(...ipHeader);
 
+    const isLo0 = !draft.hasEthernet && (draft.srcIp === '127.0.0.1' || draft.dstIp === '127.0.0.1');
+    const isTunLike =
+      !draft.hasEthernet &&
+      !isLo0 &&
+      (draft.dstIp.startsWith('198.18.') ||
+        draft.srcIp.startsWith('198.18.') ||
+        draft.dstIp.startsWith('100.64.') ||
+        draft.srcIp.startsWith('100.64.'));
+
     layers.push({
       id: 'L3',
-      title: draft.hasEthernet ? 'L3 网络层 (IPv4)' : 'L3 网络层 (Raw IPv4 · TUN 无以太网帧头)',
+      title: draft.hasEthernet
+        ? 'L3 网络层 (IPv4)'
+        : isLo0
+          ? 'L3 网络层 (IPv4 · 回环接口 lo0 无以太网帧头)'
+          : isTunLike
+            ? 'L3 网络层 (Raw IPv4 · TUN 无以太网帧头)'
+            : 'L3 网络层 (IPv4 · 尚未封装以太网 L2 帧头)',
       subtitle: `20 Bytes · 路由表 LPM 查表依据 · 总长 ${ipTotalLength}B`,
       byteStart: l3Start,
       byteLength: 20,
@@ -701,7 +716,13 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
         byteStart: l3Start,
         byteLength: 1,
         bitDetail: '高4位 0100 (IPv4) | 低4位 0101 (5 × 4 = 20B)',
-        explanation: 'TUN 虚拟网卡是纯三层设备，内核直接从 0x45 开始读写原始 IPv4 包，不附带 14 字节以太网 MAC 头。',
+        explanation: draft.hasEthernet
+          ? '首字节 0x45 表示 IPv4 (4) 与 20 字节标准首部长度 (IHL=5)，位于 14 字节以太网帧头之后。'
+          : isLo0
+            ? '本机回环接口 lo0 (127.0.0.1) 不经过物理网卡，无需 14 字节以太网 MAC 帧头，直接从 IPv4 首字节 0x45 开始。'
+            : isTunLike
+              ? 'TUN 虚拟网卡是纯三层设备，内核直接从 0x45 开始读写原始 IPv4 包，不附带 14 字节以太网 MAC 头。'
+              : '数据包尚在本机协议栈内，尚未交给物理网卡封装 14 字节以太网帧头，首字节 0x45 表示 IPv4 + 20B 首部。',
         editableKey: 'hasEthernet',
       },
       {
@@ -918,7 +939,29 @@ export function encodePacketFrame(draft: PacketDraft): EncodedPacketFrame {
     }
   }
 
-  const summary = `${draft.hasEthernet ? 'Eth+IPv4' : 'Raw TUN IPv4'} · ${draft.srcIp}:${srcPort} → ${draft.dstIp}:${dstPort} (${draft.protocol}, TTL=${ttlClamped}, ${bytes.length}B)`;
+  const isV6 = draft.ipVersion === 6 || draft.srcIp.includes(':');
+  const isLo0Summary = !draft.hasEthernet && (draft.srcIp === '127.0.0.1' || draft.dstIp === '127.0.0.1');
+  const isTunSummary =
+    !draft.hasEthernet &&
+    !isLo0Summary &&
+    (draft.dstIp.startsWith('198.18.') ||
+      draft.srcIp.startsWith('198.18.') ||
+      draft.dstIp.startsWith('100.64.') ||
+      draft.srcIp.startsWith('100.64.'));
+  const l2Tag = draft.hasEthernet
+    ? isV6
+      ? 'Eth+IPv6'
+      : 'Eth+IPv4'
+    : isLo0Summary
+      ? 'Loopback lo0 IPv4'
+      : isTunSummary
+        ? isV6
+          ? 'Raw TUN IPv6'
+          : 'Raw TUN IPv4'
+        : isV6
+          ? 'Host IPv6 (No L2)'
+          : 'Host IPv4 (No L2)';
+  const summary = `${l2Tag} · ${draft.srcIp}:${srcPort} → ${draft.dstIp}:${dstPort} (${draft.protocol}, TTL=${ttlClamped}, ${bytes.length}B)`;
 
   return {
     draft,
@@ -1247,8 +1290,8 @@ export function buildClashHopPacket(
     });
   }
 
-  // System Proxy HTTP CONNECT -> 127.0.0.1:7890
-  if (!isTun && (hop.nodeId === 'clash-inbound' || hop.nodeId === 'clash-rules')) {
+  // System Proxy HTTP CONNECT -> 127.0.0.1:7890 (including Chrome origin hop!)
+  if (!isTun && (hop.nodeId === 'chrome' || hop.nodeId === 'clash-inbound' || hop.nodeId === 'clash-rules')) {
     return encodePacketFrame({
       hasEthernet: false,
       srcMac: MAC.WIFI_LAPTOP,

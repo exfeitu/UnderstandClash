@@ -3,35 +3,19 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  AlertTriangle,
-  ArrowLeft,
-  Binary,
-  Building2,
-  Cable,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Cpu,
   DoorOpen,
   FlaskConical,
   Globe,
-  Layers,
-  Maximize2,
-  Monitor,
   PanelRightClose,
   PanelRightOpen,
-  Pause,
   Pin,
   PinOff,
-  Play,
-  RotateCcw,
 } from 'lucide-react';
 import type { TcpFlagSet } from '../simulation/packetEngine';
 import {
   build3DPacketLifecycle,
   DEVICES_3D,
   getByteProvenanceList,
-  PC_SOFTWARE_MODULES,
   SCENARIOS_3D,
   type Device3DId,
   type Device3DSpec,
@@ -95,149 +79,36 @@ import {
   computeOrbitDeltaPos,
   computeScreenSpacePanDelta,
 } from '../simulation/viewportGizmoMath';
+import {
+  LAYOUT_PREFS_KEY,
+  loadWorkbenchPrefs,
+  MEDIUM_COLORS,
+  OVERVIEW_CAM,
+  WORKBENCH_TABS,
+  type DockTab,
+  type SavedWorkbenchPrefs,
+} from './three/workbenchConfig';
+import { WorkbenchCommandBar } from './three/WorkbenchCommandBar';
+import { OverviewInspectorPanel } from './three/OverviewInspectorPanel';
+import { DeviceHardwarePanel } from './three/DeviceHardwarePanel';
+import { KernelCrossingPanel } from './three/KernelCrossingPanel';
+import { IsoPacketStripOverlay } from './three/IsoPacketStripOverlay';
+import { IsoLayerInspectorPanel } from './three/IsoLayerInspectorPanel';
+import {
+  buildIsoPacketSnapshot,
+  type IsoLayerCode,
+} from '../simulation/lifecycle3d/isoLayerView';
+import {
+  buildKernelCrossingPlan,
+  deriveKernelOptionsFrom3D,
+  map3DStageToKernelStepIndex,
+  type KernelCrossingOptions,
+} from '../simulation/kernelCrossingEngine';
 
 interface PacketLifecycle3DProps {
   dualConfig: DualNicConfig;
   clashConfig: ClashConfig;
   onOpen2DLabs?: () => void;
-}
-
-type DockTab = 'overview' | 'pc-desktop' | 'topology' | 'device' | 'bytes';
-
-const LAYOUT_PREFS_KEY = 'globe_workbench_ui_v1';
-
-interface SavedWorkbenchPrefs {
-  dockTab: DockTab;
-  inspectorOpen: boolean;
-  inspectorPinned: boolean;
-}
-
-function loadWorkbenchPrefs(): SavedWorkbenchPrefs {
-  const wideViewport = typeof window !== 'undefined' ? window.innerWidth >= 1280 : true;
-  const defaults: SavedWorkbenchPrefs = {
-    dockTab: 'overview',
-    inspectorOpen: wideViewport,
-    inspectorPinned: wideViewport,
-  };
-  try {
-    const raw = window.localStorage.getItem(LAYOUT_PREFS_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<SavedWorkbenchPrefs>;
-    const validTabs: DockTab[] = ['overview', 'pc-desktop', 'topology', 'device', 'bytes'];
-    return {
-      dockTab: validTabs.includes(parsed.dockTab as DockTab) ? (parsed.dockTab as DockTab) : defaults.dockTab,
-      inspectorOpen: typeof parsed.inspectorOpen === 'boolean' ? parsed.inspectorOpen : defaults.inspectorOpen,
-      inspectorPinned: typeof parsed.inspectorPinned === 'boolean' ? parsed.inspectorPinned : defaults.inspectorPinned,
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-const OVERVIEW_CAM = {
-  pos: [-39.5, 24.5, 1.8] as [number, number, number],
-  target: [0, 3.2, 0] as [number, number, number],
-};
-
-const MEDIUM_COLORS: Record<CableMedium, number> = {
-  wifi: 0x06b6d4,
-  ethernet: 0x64748b,
-  fiber: 0x0284c7,
-  submarine: 0x1d4ed8,
-};
-
-const PC_HARDWARE_COMPONENTS = [
-  { name: 'ATX 多层主板 PCB', spec: 'PCIe 5.0 总线 · VRM 铝制散热片' },
-  { name: '多核 CPU + 铜管散热器', spec: '内核路由 LPM 与 Clash 加密计算' },
-  { name: '双通道 DDR5 内存条', spec: '路由表、ARP 缓存与 sk_buff 缓冲区' },
-  { name: 'PCIe 双风扇独立显卡', spec: '图形渲染与本地 AI 计算加速' },
-  { name: 'M.2 NVMe 固态硬盘', spec: '系统内核、Antigravity 与 Clash 配置' },
-  { name: '有线 + Wi-Fi 6E 双网卡', spec: 'L1/L2 物理调制解调与 MAC 封装' },
-];
-
-const WORKBENCH_TABS: Array<{
-  id: DockTab;
-  label: string;
-  shortLabel: string;
-  icon: typeof Layers;
-}> = [
-  { id: 'overview', label: '链路与设备', shortLabel: '链路', icon: Layers },
-  { id: 'pc-desktop', label: '电脑与终端', shortLabel: '电脑', icon: Monitor },
-  { id: 'topology', label: '组网与接线', shortLabel: '接线', icon: Cable },
-  { id: 'device', label: '硬件与分层', shortLabel: '硬件', icon: Cpu },
-  { id: 'bytes', label: '字节与改包', shortLabel: '字节', icon: Binary },
-];
-
-interface GoldenScenarioGroup {
-  id: string;
-  label: string;
-  defaultScenario: Scenario3DId;
-  subScenarios?: Array<{
-    id: Scenario3DId;
-    label: string;
-  }>;
-}
-
-const GOLDEN_SCENARIO_GROUPS: GoldenScenarioGroup[] = [
-  {
-    id: 'lan',
-    label: '局域网直连',
-    defaultScenario: 'dual_nas_lan',
-  },
-  {
-    id: 'public',
-    label: 'DNS 与公网',
-    defaultScenario: 'dual_baidu_wifi',
-    subScenarios: [
-      { id: 'dual_baidu_wifi', label: '标准公网直连 (HTTPS)' },
-      { id: 'dns_query_flow', label: 'DNS 域名解析 (UDP/53)' },
-    ],
-  },
-  {
-    id: 'nat-ipv6',
-    label: 'NAT 与 IPv6',
-    defaultScenario: 'nat_cgnat_pat',
-    subScenarios: [
-      { id: 'nat_cgnat_pat', label: '双层 NAT / CGNAT (NAT444)' },
-      { id: 'ipv6_direct_global', label: 'IPv6 全球直连 (零 NAT)' },
-    ],
-  },
-  {
-    id: 'clash',
-    label: 'Clash 代理分流',
-    defaultScenario: 'jp_us_gemini_tun',
-    subScenarios: [
-      { id: 'jp_us_gemini_tun', label: '代理出境 PROXY (日本→美IP→Gemini)' },
-      { id: 'clash_bili_direct', label: '规则直连 DIRECT (Bilibili 绕开代理)' },
-    ],
-  },
-  {
-    id: 'tunnel',
-    label: '内网穿透',
-    defaultScenario: 'ngrok_reverse_tunnel',
-    subScenarios: [
-      { id: 'ngrok_reverse_tunnel', label: 'ngrok 本机暴露 (localhost:3000)' },
-      { id: 'nat_traversal_frp', label: 'FRP 家里 NAS 穿透 (VPS 7000)' },
-    ],
-  },
-  {
-    id: 'tailscale',
-    label: 'Tailscale 组网',
-    defaultScenario: 'tailscale_mesh_p2p',
-  },
-  {
-    id: 'all-on',
-    label: '全开冲突演示',
-    defaultScenario: 'multi_overlay_all_on',
-  },
-];
-
-function findScenarioGroup(id: Scenario3DId): GoldenScenarioGroup {
-  return (
-    GOLDEN_SCENARIO_GROUPS.find(
-      (g) => g.defaultScenario === id || g.subScenarios?.some((sub) => sub.id === id)
-    ) ?? GOLDEN_SCENARIO_GROUPS[3]
-  );
 }
 
 function disposeObject3D(root: THREE.Object3D): void {
@@ -299,7 +170,14 @@ export function PacketLifecycle3D({
   const [inspectorPinned, setInspectorPinned] = useState<boolean>(initialPrefs.inspectorPinned);
 
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+  const [selectedIsoLayer, setSelectedIsoLayer] = useState<IsoLayerCode | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  // Single-Host Kernel <-> User Space Cutaway state (auto-synced to 3D unless user explores overrides)
+  const [kernelAntiLoopEnabled, setKernelAntiLoopEnabled] = useState<boolean>(true);
+  const [kernelHonorsSystemProxy, setKernelHonorsSystemProxy] = useState<boolean>(true);
+  const [kernelManualOverrides, setKernelManualOverrides] =
+    useState<Partial<KernelCrossingOptions> | null>(null);
 
   useEffect(() => {
     try {
@@ -350,16 +228,84 @@ export function PacketLifecycle3D({
 
   const clampedStageIndex = Math.min(stageIndex, Math.max(0, plan.stages.length - 1));
   const currentStage = plan.stages[clampedStageIndex] ?? plan.stages[0];
+  const previousStage = clampedStageIndex > 0 ? plan.stages[clampedStageIndex - 1] : null;
 
   const byteProvenance = useMemo(
     () => getByteProvenanceList(currentStage, intervention.sourceApp),
     [currentStage, intervention.sourceApp]
   );
 
+  const isoSnapshot = useMemo(() => {
+    const dev = allDevices[currentStage.deviceId] ?? DEVICES_3D['pc-host'];
+    const nextSt = plan.stages[Math.min(clampedStageIndex + 1, plan.stages.length - 1)];
+    const cable = topology.cables.find(
+      (c) =>
+        (previousStage &&
+          ((c.from === previousStage.deviceId && c.to === currentStage.deviceId) ||
+            (c.to === previousStage.deviceId && c.from === currentStage.deviceId))) ||
+        (nextSt &&
+          ((c.from === currentStage.deviceId && c.to === nextSt.deviceId) ||
+            (c.to === currentStage.deviceId && c.from === nextSt.deviceId)))
+    );
+    return buildIsoPacketSnapshot(
+      currentStage,
+      previousStage,
+      dev,
+      intervention.sourceApp,
+      cable?.medium
+    );
+  }, [
+    allDevices,
+    currentStage,
+    previousStage,
+    plan.stages,
+    clampedStageIndex,
+    topology.cables,
+    intervention.sourceApp,
+  ]);
+
   const inspectedDevice = allDevices[focusedDeviceId ?? currentStage.deviceId] ?? DEVICES_3D['pc-host'];
   const currentPacketSpaceId = getDeviceSpaceId(currentStage.deviceId);
   const currentPacketSpace = GLOBE_SPACES[currentPacketSpaceId];
   const activeSpace = activeSpaceId ? GLOBE_SPACES[activeSpaceId] : null;
+
+  const kernelOptions = useMemo<KernelCrossingOptions>(() => {
+    const derived = deriveKernelOptionsFrom3D({
+      scenarioId,
+      tunEnabled,
+      fakeIpEnabled,
+      multiOverlayTarget,
+      clashBypassOverlays,
+      antiLoopEnabled: kernelAntiLoopEnabled,
+      appHonorsSystemProxy: kernelHonorsSystemProxy,
+    });
+    return kernelManualOverrides ? { ...derived, ...kernelManualOverrides } : derived;
+  }, [
+    scenarioId,
+    tunEnabled,
+    fakeIpEnabled,
+    multiOverlayTarget,
+    clashBypassOverlays,
+    kernelAntiLoopEnabled,
+    kernelHonorsSystemProxy,
+    kernelManualOverrides,
+  ]);
+
+  const syncedKernelStepIndex = useMemo(() => {
+    const kPlan = buildKernelCrossingPlan(kernelOptions);
+    const isHost = currentStage.deviceId === sourceDeviceId || currentStage.deviceId === 'pc-host';
+    return map3DStageToKernelStepIndex(kPlan, clampedStageIndex, isHost);
+  }, [kernelOptions, currentStage.deviceId, sourceDeviceId, clampedStageIndex]);
+
+  const handleUpdateKernelOptions = useCallback((patch: Partial<KernelCrossingOptions>) => {
+    if (typeof patch.antiLoopEnabled === 'boolean') {
+      setKernelAntiLoopEnabled(patch.antiLoopEnabled);
+    }
+    if (typeof patch.appHonorsSystemProxy === 'boolean') {
+      setKernelHonorsSystemProxy(patch.appHonorsSystemProxy);
+    }
+    setKernelManualOverrides((prev) => ({ ...(prev ?? {}), ...patch }));
+  }, []);
 
   // Refs synced to animation loop
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -406,6 +352,8 @@ export function PacketLifecycle3D({
   const hoveredSpaceRef = useRef<GlobeSpaceId | null>(null);
   const intervenedRef = useRef(plan.intervened);
   intervenedRef.current = plan.intervened;
+  const isoSnapshotRef = useRef(isoSnapshot);
+  isoSnapshotRef.current = isoSnapshot;
 
   const cameraGoalPosRef = useRef<THREE.Vector3>(new THREE.Vector3(...OVERVIEW_CAM.pos));
   const cameraGoalTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(...OVERVIEW_CAM.target));
@@ -425,6 +373,7 @@ export function PacketLifecycle3D({
     } else {
       manualGlideTRef.current = 1;
     }
+    setSelectedIsoLayer(null);
     setStageIndex(nextIdx);
   }, []);
 
@@ -749,7 +698,7 @@ export function PacketLifecycle3D({
     setClashRules((prev) => prev.filter((r) => r.id !== ruleId));
   }, []);
 
-  const handleAddCustomDevice = useCallback((kind: 'host' | 'switch' | 'router') => {
+  const handleAddCustomDevice = useCallback((kind: 'host' | 'switch' | 'router' | 'firewall') => {
     setTopology((prev) => {
       const map: Record<string, Device3DSpec> = { ...DEVICES_3D };
       for (const d of prev.customDevices) map[d.id] = d;
@@ -1240,7 +1189,8 @@ export function PacketLifecycle3D({
       if (first?.userData?.isPacket) {
         setIsPlaying(false);
         setInspectorOpen(true);
-        setDockTab('bytes');
+        setSelectedIsoLayer(null);
+        setDockTab('iso');
       } else if (first?.userData?.spaceId) {
         enterSpace(first.userData.spaceId as GlobeSpaceId);
       } else if (first?.userData?.deviceId) {
@@ -1275,6 +1225,7 @@ export function PacketLifecycle3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      renderer.render(scene, camera);
     };
 
     const resizeObserver = new ResizeObserver(syncRendererSize);
@@ -1380,13 +1331,13 @@ export function PacketLifecycle3D({
       // Update 3D Matryoshka Packet position for either Macro Globe OR Active Interior Room
       if (curStage && packetRigRef.current) {
         const pRig = packetRigRef.current;
-        // Top 3-column telemetry bar already displays Location / Action / Destination crisply without occluding 3D labels
-        pRig.calloutSprite.visible = false;
+        const snap = isoSnapshotRef.current;
 
         if (curSpaceId === null) {
           // LEVEL 1: Packet hovers over buildings & arcs across Earth Globe
           pRig.group.visible = true;
           pRig.group.scale.setScalar(0.54);
+          pRig.calloutSprite.visible = false;
 
           const spA = getDeviceSpaceId(curStage.deviceId);
           const spB = getDeviceSpaceId(nextStage.deviceId);
@@ -1440,6 +1391,9 @@ export function PacketLifecycle3D({
           // LEVEL 2: Inside an architectural room/corridor
           const isPacketInThisRoom = packetSpaceId === curSpaceId;
           pRig.group.visible = isPacketInThisRoom;
+          // Show 3D floating PDU card ONLY when zoomed into the expanded device so it never overlaps room-overview nameplates
+          pRig.calloutSprite.visible =
+            isPacketInThisRoom && focusedDeviceRef.current === curStage.deviceId;
           if (isPacketInThisRoom) {
             pRig.group.scale.setScalar(1.02);
             const expA = expandAmountRef.current[curStage.deviceId] ?? 0;
@@ -1484,12 +1438,22 @@ export function PacketLifecycle3D({
         }
 
         if (pRig.group.visible) {
+          const l1Layer = snap.layers[6];
           pRig.coreL7.visible = curStage.shells.l7;
           pRig.shellL4.visible = curStage.shells.l4;
           pRig.shellL3.visible = curStage.shells.l3;
           pRig.shellL2.visible = curStage.shells.l2;
+          pRig.shellL1.visible = Boolean(l1Layer?.present);
           pRig.interceptRing.visible =
             !isPlayingRef.current || intervenedRef.current || Boolean(curStage.dropped);
+
+          // Active ISO layer subtle 3D breathing pulse so users immediately see which shell is being processed
+          const pulse = 1 + 0.08 * Math.sin(now * 0.0075);
+          pRig.coreL7.scale.setScalar(curStage.activeLayer === 'L7' ? pulse * 1.12 : 1);
+          pRig.shellL4.scale.setScalar(curStage.activeLayer === 'L4' ? pulse * 1.08 : 1);
+          pRig.shellL3.scale.setScalar(curStage.activeLayer === 'L3' ? pulse * 1.07 : 1);
+          pRig.shellL2.scale.setScalar(curStage.activeLayer === 'L2' ? pulse * 1.06 : 1);
+          pRig.shellL1.scale.setScalar(curStage.activeLayer === 'L1' ? pulse * 1.07 : 1);
 
           const toneHex = toneToHex(curStage.tone);
           pRig.shellL3Mat.color.setHex(curStage.dropped ? 0xe11d48 : 0x0284c7);
@@ -1497,14 +1461,43 @@ export function PacketLifecycle3D({
           pRig.coreL7.rotation.y += dt * 1.1;
           pRig.shellL4.rotation.y -= dt * 0.7;
           pRig.shellL2.rotation.y += dt * 0.35;
+          pRig.shellL1.rotation.y -= dt * 1.25;
           pRig.interceptRing.rotation.z += dt * 0.9;
 
-          const hexStr = `#${toneHex.toString(16).padStart(6, '0')}`;
-          const whereLabel =
-            curSpaceId === null
-              ? `${GLOBE_SPACES[packetSpaceId].shortLabel} · ${curStage.whereNow}`
-              : curStage.whereNow;
-          pRig.updateCallout(whereLabel, curStage.operator, curStage.nextDestination, hexStr);
+          if (pRig.calloutSprite.visible) {
+            const hexStr = `#${toneHex.toString(16).padStart(6, '0')}`;
+            const topDiff = snap.diffsFromPrev[0];
+            const subDetail = topDiff
+              ? `${snap.totalWireBytes}B · ${topDiff.layer} ${topDiff.fieldLabel}: ${topDiff.before}→${topDiff.after}`
+              : `${snap.totalWireBytes}B (${snap.totalWireBits}b) · ${snap.flowDirectionLabel}`;
+            const badges = snap.wireSegments
+              .filter((seg) => seg.id !== 'FCS')
+              .map((seg) => ({
+                shortLabel: seg.shortLabel,
+                state: (seg.isDropped
+                  ? 'dropped'
+                  : seg.isActive
+                    ? 'active'
+                    : seg.isChanged
+                      ? 'changed'
+                      : seg.isTunSkip
+                        ? 'tunSkip'
+                        : !seg.present
+                          ? 'absent'
+                          : seg.isSealed
+                            ? 'sealed'
+                            : 'present') as
+                  | 'active'
+                  | 'changed'
+                  | 'present'
+                  | 'sealed'
+                  | 'absent'
+                  | 'dropped'
+                  | 'tunSkip',
+                accentHex: seg.accentHex,
+              }));
+            pRig.updateCallout(snap.activePduHeadline, subDetail, badges, hexStr);
+          }
         }
       }
 
@@ -1830,312 +1823,67 @@ export function PacketLifecycle3D({
 
   return (
     <section className="flex flex-col bg-[#F5F7FA] lg:h-[calc(100vh-49px)] lg:overflow-hidden">
-      {/* Row 1: Compact Single-Line Workbench Command Strip (7 Progressive Core Scenarios) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5 sm:px-5">
-        {/* Scenario Presets (7 Progressive Learning Tracks — Fits Cleanly on 1 Row) */}
-        <div
-          className="flex max-w-full items-center gap-0.5 overflow-x-auto"
-          role="tablist"
-          aria-label="核心网络链路场景"
-        >
-          {GOLDEN_SCENARIO_GROUPS.map((group) => {
-            const active =
-              group.defaultScenario === scenarioId ||
-              Boolean(group.subScenarios?.some((sub) => sub.id === scenarioId));
-            return (
-              <button
-                key={group.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  if (!active) {
-                    handleSelectScenario(group.defaultScenario);
-                  }
-                }}
-                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs transition-colors ${
-                  active
-                    ? 'bg-slate-900 font-medium text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {group.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Playback + Focus + Inspector Mode Controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5">
-            <button
-              type="button"
-              onClick={() => stepToStage(Math.max(0, clampedStageIndex - 1))}
-              aria-label="上一步"
-              title="上一步 (←)"
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying((prev) => {
-                  const next = !prev;
-                  if (!next) {
-                    packetProgressRef.current = 0;
-                    manualGlideTRef.current = 1;
-                  }
-                  return next;
-                });
-              }}
-              className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors ${
-                isPlaying
-                  ? 'bg-amber-500 text-white hover:bg-amber-600'
-                  : 'bg-sky-600 text-white hover:bg-sky-700'
-              }`}
-            >
-              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              <span>{isPlaying ? '停止演示' : '自动演示'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => stepToStage(Math.min(plan.stages.length - 1, clampedStageIndex + 1))}
-              aria-label="下一步"
-              title="下一步 (→)"
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setSpeed((s) => (s === 1 ? 1.8 : s === 1.8 ? 0.55 : 1))}
-            title="切换自动演示倍速"
-            className="h-8 rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
-          >
-            {speed}x
-          </button>
-
-          {activeSpaceId ? (
-            <div className="flex items-center gap-1.5">
-              {focusedDeviceId ? (
-                <button
-                  type="button"
-                  onClick={unfocusDevice}
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-950"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>返回房间</span>
-                </button>
-              ) : activeSpaceId === getDeviceSpaceId(sourceDeviceId) ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    flyIntoDevice(sourceDeviceId);
-                    setInspectorOpen(true);
-                    setDockTab('device');
-                  }}
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
-                >
-                  <Maximize2 className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-                  <span>展开电脑</span>
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={flyToOverview}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 text-xs font-medium text-sky-800 transition-colors hover:bg-sky-100"
-              >
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>返回地球仪</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => enterSpace(currentPacketSpaceId)}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
-            >
-              <DoorOpen className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-              <span>进入{currentPacketSpace.shortLabel}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Contextual Sub-Scenario & Overlay Lab Strip */}
-      {(() => {
-        const activeGroup = findScenarioGroup(scenarioId);
-        const hasSubs = Boolean(activeGroup.subScenarios && activeGroup.subScenarios.length > 1);
-        const isOverlayLab =
-          scenarioId === 'multi_overlay_all_on' ||
-          scenarioId === 'tailscale_mesh_p2p' ||
-          scenarioId === 'ngrok_reverse_tunnel';
-        if (!hasSubs && !isOverlayLab) return null;
-
-        return (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs sm:px-5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {hasSubs && activeGroup.subScenarios ? (
-                <>
-                  <span className="text-[11px] font-medium text-slate-500">对比切换:</span>
-                  {activeGroup.subScenarios.map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => handleSelectScenario(sub.id)}
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                        scenarioId === sub.id
-                          ? 'bg-sky-600 text-white'
-                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </>
-              ) : scenarioId === 'multi_overlay_all_on' ? (
-                <>
-                  <span className="text-[11px] font-medium text-slate-500">同时全开目标:</span>
-                  {(
-                    [
-                      { id: 'lan-nas', label: '内网 NAS (/24)' },
-                      { id: 'tailscale', label: 'Tailscale (/10)' },
-                      { id: 'public-gemini', label: '公网 Gemini (/1)' },
-                      { id: 'ngrok', label: 'ngrok 回流 (L7)' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setMultiOverlayTarget(item.id);
-                        setStageIndex(0);
-                        packetProgressRef.current = 0;
-                      }}
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                        multiOverlayTarget === item.id
-                          ? 'bg-sky-600 text-white'
-                          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </>
-              ) : (
-                <span className="text-[11px] font-medium text-slate-600">
-                  Tailscale (tailscale0 · 100.64.0.0/10) 穿透与共存实验
-                </span>
-              )}
-            </div>
-
-            {isOverlayLab && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(scenarioId === 'tailscale_mesh_p2p' ||
-                  (scenarioId === 'multi_overlay_all_on' && multiOverlayTarget === 'tailscale')) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTailscaleDerpFallback((v) => !v);
-                      setStageIndex(0);
-                      packetProgressRef.current = 0;
-                    }}
-                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                      tailscaleDerpFallback
-                        ? 'border-violet-300 bg-violet-50 text-violet-900'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                    }`}
-                  >
-                    {tailscaleDerpFallback ? 'NAT: 对称型 → DERP 中继' : 'NAT: STUN P2P 打洞直连'}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setClashBypassOverlays((v) => !v);
-                    if (!tunEnabled) setTunEnabled(true);
-                    setStageIndex(0);
-                    packetProgressRef.current = 0;
-                  }}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                    clashBypassOverlays
-                      ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                      : 'border-rose-300 bg-rose-50 font-semibold text-rose-800'
-                  }`}
-                >
-                  {clashBypassOverlays
-                    ? 'Clash 策略: 放行叠加层 (推荐)'
-                    : '⚠️ Clash 误劫持冲突 (二次套娃)'}
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Row 2: Quiet 1-Line Live Spatial Telemetry Strip (Zero Cards, Zero Pills) */}
-      <div className="grid grid-cols-1 divide-y divide-slate-200 border-b border-slate-200 bg-[#FAFBFD] text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="flex items-baseline gap-2 px-3 py-1 sm:gap-2.5 sm:px-5 sm:py-1.5">
-          <span className="shrink-0 text-[11px] font-medium text-slate-500">位置</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2">
-              <span className="truncate font-semibold text-slate-900">{currentStage.whereNow}</span>
-              <span className="shrink-0 font-mono text-[11px] text-slate-500">
-                {String(clampedStageIndex + 1).padStart(2, '0')}/{String(plan.stages.length).padStart(2, '0')}
-              </span>
-            </div>
-            <div className="hidden truncate text-[11px] text-slate-500 sm:block">
-              {currentStage.encapsulationAction}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-baseline gap-2 px-3 py-1 sm:gap-2.5 sm:px-4 sm:py-1.5">
-          <span className="shrink-0 text-[11px] font-medium text-slate-500">操作</span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold text-slate-900">{currentStage.operator}</div>
-            <div className="truncate font-mono text-[11px] text-slate-500">
-              {currentStage.frame.draft.srcIp} → {currentStage.frame.draft.dstIp} · TTL=
-              {currentStage.frame.draft.ttl}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className={`flex items-baseline gap-2 px-3 py-1 sm:gap-2.5 sm:px-4 sm:py-1.5 ${
-            currentStage.dropped ? 'bg-rose-50/80' : ''
-          }`}
-        >
-          <span
-            className={`shrink-0 text-[11px] font-medium ${
-              currentStage.dropped ? 'text-rose-700' : 'text-slate-500'
-            }`}
-          >
-            去向
-          </span>
-          <div className="min-w-0 flex-1">
-            <div
-              className={`truncate font-semibold ${
-                currentStage.dropped ? 'text-rose-900' : 'text-slate-900'
-              }`}
-            >
-              {currentStage.nextDestination}
-            </div>
-            <div className="hidden items-center gap-1 text-[11px] text-slate-500 sm:flex">
-              {currentStage.dropped ? (
-                <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden="true" />
-              )}
-              <span className="truncate">{currentStage.title}</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <WorkbenchCommandBar
+        scenarioId={scenarioId}
+        onSelectScenario={handleSelectScenario}
+        clampedStageIndex={clampedStageIndex}
+        totalStages={plan.stages.length}
+        currentStage={currentStage}
+        isPlaying={isPlaying}
+        onTogglePlay={() => {
+          setIsPlaying((prev) => {
+            const next = !prev;
+            if (!next) {
+              packetProgressRef.current = 0;
+              manualGlideTRef.current = 1;
+            }
+            return next;
+          });
+        }}
+        onStepToStage={stepToStage}
+        speed={speed}
+        onCycleSpeed={() => setSpeed((s) => (s === 1 ? 1.8 : s === 1.8 ? 0.55 : 1))}
+        activeSpaceId={activeSpaceId}
+        focusedDeviceId={focusedDeviceId}
+        sourceDeviceId={sourceDeviceId}
+        currentPacketSpaceId={currentPacketSpaceId}
+        currentPacketSpace={currentPacketSpace}
+        onUnfocusDevice={unfocusDevice}
+        onExpandSourceDevice={() => {
+          flyIntoDevice(sourceDeviceId);
+          setInspectorOpen(true);
+          setDockTab('device');
+        }}
+        onFlyToOverview={flyToOverview}
+        onEnterSpace={enterSpace}
+        multiOverlayTarget={multiOverlayTarget}
+        onChangeMultiOverlayTarget={(target) => {
+          setMultiOverlayTarget(target);
+          setStageIndex(0);
+          packetProgressRef.current = 0;
+        }}
+        tailscaleDerpFallback={tailscaleDerpFallback}
+        onToggleTailscaleDerp={() => {
+          setTailscaleDerpFallback((v) => !v);
+          setStageIndex(0);
+          packetProgressRef.current = 0;
+        }}
+        clashBypassOverlays={clashBypassOverlays}
+        onToggleClashBypass={() => {
+          setClashBypassOverlays((v) => !v);
+          if (!tunEnabled) setTunEnabled(true);
+          setStageIndex(0);
+          packetProgressRef.current = 0;
+        }}
+        tunEnabled={tunEnabled}
+        onToggleTun={() => {
+          setTunEnabled((v) => !v);
+          setStageIndex(0);
+          packetProgressRef.current = 0;
+        }}
+        sourceApp={intervention.sourceApp}
+        onChangeSourceApp={(app) => handleUpdateIntervention({ sourceApp: app })}
+      />
 
       {/* Row 3: Dynamic Remaining-Space 3D Stage + Adaptive Inspector + Slim Rail */}
       <div className="relative flex flex-1 flex-col lg:min-h-0 lg:flex-row">
@@ -2220,12 +1968,26 @@ export function PacketLifecycle3D({
             onResetView={handleGizmoResetView}
           />
 
-          {/* Subtle Non-Obtrusive Spatial Hint in Bottom-Left */}
-          <div className="pointer-events-none absolute bottom-2.5 left-3 hidden text-[11px] text-slate-500 sm:block">
-            {activeSpaceId
-              ? '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击设备展开 · Esc 返回'
-              : '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击建筑进入房间/楼道'}
-          </div>
+          {/* Live Always-Visible ISO/OSI Nested Packet Encapsulation Strip */}
+          <IsoPacketStripOverlay
+            snapshot={isoSnapshot}
+            selectedIsoLayer={dockTab === 'iso' ? selectedIsoLayer : null}
+            isoPanelOpen={inspectorOpen && dockTab === 'iso'}
+            onSelectLayer={(code) => {
+              setSelectedIsoLayer(code);
+              setDockTab('iso');
+              setInspectorOpen(true);
+            }}
+            onOpenIsoPanel={() => {
+              setDockTab('iso');
+              setInspectorOpen(true);
+            }}
+            spatialHint={
+              activeSpaceId
+                ? '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击设备或数据包展开 · Esc 返回'
+                : '左键按住移动画面 · 中键按住旋转 · 滚轮缩放 · 点击建筑进入房间/楼道 · 点击下方 ISO 层查看封装'
+            }
+          />
         </div>
 
         {/* Mobile/Tablet Horizontal Workbench Tab Strip */}
@@ -2318,205 +2080,64 @@ export function PacketLifecycle3D({
           <div className="flex-1 overflow-y-auto">
             {/* TAB 1: MULTI-HOP TIMELINE & 3D DEVICES */}
             {dockTab === 'overview' && (
-              <div className="divide-y divide-slate-200">
-                {/* Hop Timeline */}
-                <div className="space-y-2.5 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900">
-                      逐跳追踪 ({plan.stages.length} 跳)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStageIndex(0);
-                        packetProgressRef.current = 0;
-                        setIsPlaying(true);
-                      }}
-                      className="inline-flex items-center gap-1 text-xs text-slate-600 transition-colors hover:text-slate-950"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      <span>从头演示</span>
-                    </button>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
-                    {plan.stages.map((st, idx) => {
-                      const active = idx === clampedStageIndex;
-                      const devName = allDevices[st.deviceId]?.shortLabel ?? st.deviceId;
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => stepToStage(idx)}
-                          className={`flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors ${
-                            st.dropped
-                              ? active
-                                ? 'bg-rose-600 text-white'
-                                : 'bg-rose-50/70 text-rose-900 hover:bg-rose-50'
-                              : active
-                                ? 'bg-sky-50 text-sky-950'
-                                : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span
-                              className={`w-5 shrink-0 font-mono text-[11px] font-semibold ${
-                                st.dropped && active
-                                  ? 'text-rose-100'
-                                  : active
-                                    ? 'text-sky-700'
-                                    : 'text-slate-400'
-                              }`}
-                            >
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="truncate text-xs font-medium">
-                                {devName}
-                              </div>
-                              <div
-                                className={`truncate text-[11px] ${
-                                  st.dropped && active ? 'text-rose-100' : 'text-slate-500'
-                                }`}
-                              >
-                                {st.encapsulationAction}
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`shrink-0 font-mono text-[10px] font-semibold ${
-                              st.dropped && active
-                                ? 'text-white'
-                                : active
-                                  ? 'text-sky-700'
-                                  : 'text-slate-400'
-                            }`}
-                          >
-                            {st.activeLayer}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Macro Globe Architectural Spaces (Buildings / Rooms / Corridors) */}
-                <div className="space-y-2.5 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                      <Building2 className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-                      地球仪房间与楼道 ({GLOBE_SPACE_LIST.length} 处)
-                    </span>
-                    {activeSpaceId ? (
-                      <button
-                        type="button"
-                        onClick={flyToOverview}
-                        className="text-[11px] font-medium text-sky-700 hover:underline"
-                      >
-                        返回地球仪
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-slate-500">点进内部看设备</span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {GLOBE_SPACE_LIST.map((sp) => {
-                      const count = getDevicesInSpace(sp.id, allDevices).length;
-                      const isInside = activeSpaceId === sp.id;
-                      const hasPacket = currentPacketSpaceId === sp.id;
-                      return (
-                        <button
-                          key={sp.id}
-                          type="button"
-                          onClick={() => enterSpace(sp.id)}
-                          className={`rounded-md border px-2.5 py-2 text-left transition-colors ${
-                            isInside
-                              ? 'border-sky-500 bg-sky-50/90'
-                              : hasPacket
-                                ? 'border-emerald-300 bg-emerald-50/50 hover:border-emerald-400'
-                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate text-xs font-medium text-slate-900">
-                              {sp.shortLabel}
-                            </span>
-                            <span className="shrink-0 font-mono text-[10px] font-semibold text-slate-500">
-                              {count}台
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-slate-500">
-                            <span className="truncate">{sp.spaceTypeLabel}</span>
-                            {hasPacket && (
-                              <span className="shrink-0 font-medium text-emerald-700">包在此处</span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Devices List (Scoped to Active Room when inside; or jump-to-room from Globe) */}
-                <div className="space-y-2.5 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900">
-                      {activeSpace
-                        ? `「${activeSpace.shortLabel}」室内设备 (${activeSpaceDevices.length} 台)`
-                        : `全部室内设备 (${deviceList.length} 台)`}
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      {activeSpace ? '点击展开硬件分层' : '点击进房间查看'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(activeSpace ? activeSpaceDevices : deviceList).map((dev) => {
-                      const isHere = currentStage.deviceId === dev.id;
-                      const isFocused = focusedDeviceId === dev.id;
-                      return (
-                        <button
-                          key={dev.id}
-                          type="button"
-                          onClick={() => {
-                            flyIntoDevice(dev.id);
-                            setDockTab('device');
-                          }}
-                          className={`rounded-md border px-2.5 py-2 text-left transition-colors ${
-                            isFocused
-                              ? 'border-sky-500 bg-sky-50/80'
-                              : isHere
-                                ? 'border-emerald-300 bg-emerald-50/50'
-                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate text-xs font-medium text-slate-900">
-                              {dev.shortLabel}
-                            </span>
-                            <span
-                              className={`shrink-0 font-mono text-[10px] font-semibold ${
-                                dev.maxLayer === 'L2'
-                                  ? 'text-cyan-700'
-                                  : dev.maxLayer === 'L3'
-                                    ? 'text-amber-700'
-                                    : 'text-emerald-700'
-                              }`}
-                            >
-                              {dev.maxLayer}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
-                            {dev.ipLabel}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+              <OverviewInspectorPanel
+                stages={plan.stages}
+                clampedStageIndex={clampedStageIndex}
+                currentStage={currentStage}
+                allDevices={allDevices}
+                deviceList={deviceList}
+                activeSpaceId={activeSpaceId}
+                activeSpace={activeSpace}
+                activeSpaceDevices={activeSpaceDevices}
+                currentPacketSpaceId={currentPacketSpaceId}
+                focusedDeviceId={focusedDeviceId}
+                onReplayFromStart={() => {
+                  setStageIndex(0);
+                  packetProgressRef.current = 0;
+                  setIsPlaying(true);
+                }}
+                onStepToStage={stepToStage}
+                onFlyToOverview={flyToOverview}
+                onEnterSpace={enterSpace}
+                onFocusDevice={(id) => {
+                  flyIntoDevice(id);
+                  setDockTab('device');
+                }}
+              />
             )}
 
-            {/* TAB 2: REAL PC DESKTOP + FAMOUS SITES + CLASH RULES + CLI TERMINAL */}
+            {/* TAB 2: ISO/OSI 7-LAYER LIVE PACKET ANATOMY */}
+            {dockTab === 'iso' && (
+              <IsoLayerInspectorPanel
+                snapshot={isoSnapshot}
+                selectedLayer={selectedIsoLayer}
+                onSelectLayer={setSelectedIsoLayer}
+                stageIndex={clampedStageIndex}
+                totalStages={plan.stages.length}
+                onStepToStage={stepToStage}
+                onOpenBytesTab={() => setDockTab('bytes')}
+              />
+            )}
+
+            {/* TAB 3: KERNEL <-> USER SPACE CROSSING CUTAWAY */}
+            {dockTab === 'kernel' && (
+              <KernelCrossingPanel
+                options={kernelOptions}
+                isSyncedTo3D={kernelManualOverrides === null}
+                syncedStepIndex={syncedKernelStepIndex}
+                isPacketInsideHost={
+                  currentStage.deviceId === sourceDeviceId || currentStage.deviceId === 'pc-host'
+                }
+                onChangeOptions={handleUpdateKernelOptions}
+                onResyncTo3D={() => {
+                  setKernelManualOverrides(null);
+                  setKernelAntiLoopEnabled(true);
+                  setKernelHonorsSystemProxy(true);
+                }}
+              />
+            )}
+
+            {/* TAB 3: REAL PC DESKTOP + FAMOUS SITES + CLASH RULES + CLI TERMINAL */}
             {dockTab === 'pc-desktop' && (
               <PcDesktopPanel
                 allDevices={allDevices}
@@ -2571,7 +2192,7 @@ export function PacketLifecycle3D({
               />
             )}
 
-            {/* TAB 3: CUSTOM TOPOLOGY BUILDER & WIRING */}
+            {/* TAB 4: CUSTOM TOPOLOGY BUILDER & WIRING */}
             {dockTab === 'topology' && (
               <TopologyBuilderPanel
                 topology={topology}
@@ -2595,124 +2216,14 @@ export function PacketLifecycle3D({
               />
             )}
 
-            {/* TAB 4: DEVICE INTERNAL HARDWARE + OSI LAYER BOUNDARIES */}
+            {/* TAB 5: DEVICE INTERNAL HARDWARE + OSI LAYER BOUNDARIES */}
             {dockTab === 'device' && (
-              <div className="divide-y divide-slate-200">
-                <div className="space-y-2.5 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {inspectedDevice.name}
-                      </h3>
-                      <p className="font-mono text-[11px] text-slate-500">
-                        {inspectedDevice.ipLabel} · {inspectedDevice.layerCapabilityBadge}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-600">
-                    {inspectedDevice.unpackedBoundaryNote}
-                  </p>
-
-                  <div className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
-                    {[...inspectedDevice.supportedLayers].reverse().map((layerSpec) => {
-                      const activeHere =
-                        currentStage.deviceId === inspectedDevice.id &&
-                        currentStage.activeLayer === layerSpec.layer;
-                      return (
-                        <div
-                          key={layerSpec.layer}
-                          className={`px-3 py-2 ${activeHere ? 'bg-sky-50/90' : ''}`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="h-2 w-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: layerSpec.accentHex }}
-                                aria-hidden="true"
-                              />
-                              <span className="font-mono text-[11px] font-semibold text-slate-600">
-                                {layerSpec.code}
-                              </span>
-                              <span className="text-xs font-semibold text-slate-900">
-                                {layerSpec.title}
-                              </span>
-                            </div>
-                            <span className="font-mono text-[10px] text-slate-500">
-                              {layerSpec.packetAction}
-                            </span>
-                          </div>
-                          <p className="mt-1 pl-4 text-[11px] leading-relaxed text-slate-600">
-                            {layerSpec.roleInDevice}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {inspectedDevice.category === 'host' ? (
-                  <>
-                    <div className="space-y-2 p-3.5">
-                      <h4 className="text-xs font-semibold text-slate-900">
-                        机箱内部物理硬件（底层 L1 实景建模）
-                      </h4>
-                      <div className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
-                        {PC_HARDWARE_COMPONENTS.map((hw) => (
-                          <div key={hw.name} className="px-2.5 py-2">
-                            <div className="text-xs font-medium text-slate-900">{hw.name}</div>
-                            <div className="mt-0.5 text-[11px] text-slate-500">{hw.spec}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 p-3.5">
-                      <h4 className="text-xs font-semibold text-slate-900">
-                        运行软件与虚拟网卡（3D 模块联动）
-                      </h4>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {Object.values(PC_SOFTWARE_MODULES).map((sw) => {
-                          const activeSw =
-                            currentStage.deviceId === inspectedDevice.id &&
-                            currentStage.activeSoftware === sw.id;
-                          return (
-                            <div
-                              key={sw.id}
-                              className={`rounded-md border px-2.5 py-1.5 ${
-                                activeSw
-                                  ? 'border-indigo-400 bg-indigo-50/70'
-                                  : 'border-slate-200 bg-white'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-slate-900">
-                                  {sw.label}
-                                </span>
-                                <span className="font-mono text-[10px] text-slate-500">
-                                  {sw.layer}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-slate-500">{sw.subtitle}</div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="space-y-2.5 p-3.5">
-                    <h4 className="text-xs font-semibold text-slate-900">当前跳详细说明</h4>
-                    <p className="text-xs leading-relaxed text-slate-600">{currentStage.detail}</p>
-                    <button
-                      type="button"
-                      onClick={() => setDockTab('bytes')}
-                      className="w-full rounded-md bg-sky-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-sky-700"
-                    >
-                      查看当前帧完整字节剖析
-                    </button>
-                  </div>
-                )}
-              </div>
+              <DeviceHardwarePanel
+                inspectedDevice={inspectedDevice}
+                currentStage={currentStage}
+                onOpenBytesTab={() => setDockTab('bytes')}
+                onOpenKernelTab={() => setDockTab('kernel')}
+              />
             )}
 
             {/* TAB 5: WIRE-LEVEL BYTE PROVENANCE DISSECTOR & INTERVENTION */}

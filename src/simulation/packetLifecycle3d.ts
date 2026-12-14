@@ -5,9 +5,7 @@ import {
   isValidIpv4,
   isValidIpv6,
   type EncodedPacketFrame,
-  type MutatedPacketVerdict,
   type PacketDraft,
-  type TcpFlagSet,
 } from './packetEngine';
 import { matchesRoute } from './dualNicEngine';
 import {
@@ -17,50 +15,31 @@ import {
   findWiredDevicePath,
   matchPcClashRule,
   type CustomTopologyState,
-  type PcClashRuleItem,
 } from './networkSandbox';
 import {
   deviceLocalToGlobeWorld,
   getDeviceGeoCoord,
 } from './globeMath';
 import type { ClashConfig, DualNicConfig } from './types';
+import type {
+  BuiltinDevice3DId,
+  Device3DId,
+  Device3DSpec,
+  DeviceLayerSpec,
+  Layer3DId,
+  Lifecycle3DPlan,
+  LifecycleSandboxContext,
+  LifecycleStage3D,
+  MultiOverlayTarget,
+  PacketIntervention,
+  PcSoftwareId,
+  PcSoftwareModuleSpec,
+  Scenario3DId,
+  Scenario3DMeta,
+} from './lifecycle3d/types';
 
-export type Scenario3DId =
-  | 'jp_us_gemini_tun'
-  | 'multi_overlay_all_on'
-  | 'tailscale_mesh_p2p'
-  | 'ngrok_reverse_tunnel'
-  | 'ipv6_direct_global'
-  | 'nat_cgnat_pat'
-  | 'nat_traversal_frp'
-  | 'dual_nas_lan'
-  | 'dual_baidu_wifi'
-  | 'dns_query_flow'
-  | 'clash_bili_direct';
-
-export type MultiOverlayTarget = 'lan-nas' | 'tailscale' | 'public-gemini' | 'ngrok';
-
-export type Layer3DId = 'L7' | 'L4' | 'L3' | 'L2' | 'L1';
-
-export type PcSoftwareId =
-  | 'antigravity'
-  | 'chrome'
-  | 'clash'
-  | 'ngrok'
-  | 'clash-tun'
-  | 'tailscale-nic'
-  | 'os-kernel';
-
-export interface PcSoftwareModuleSpec {
-  id: PcSoftwareId;
-  label: string;
-  subtitle: string;
-  layer: 'L7' | 'L3';
-  localX: number;
-  localZ: number;
-  accentHex: string;
-  accentNum: number;
-}
+export * from './lifecycle3d/types';
+export { getByteProvenanceList, getEncapsulatedByteSlice } from './lifecycle3d/byteProvenance';
 
 /**
  * Visible 3D Software Processes running physically INSIDE the Workstation PC (`pc-host`):
@@ -140,157 +119,7 @@ export const PC_SOFTWARE_MODULES: Record<PcSoftwareId, PcSoftwareModuleSpec> = {
   },
 };
 
-export type BuiltinDevice3DId =
-  | 'pc-host'
-  | 'wifi-ap'
-  | 'lan-switch'
-  | 'lan-nas'
-  | 'home-router'
-  | 'fiber-ont'
-  | 'isp-gateway'
-  | 'dns-server'
-  | 'jp-ixp'
-  | 'us-ixp'
-  | 'proxy-server'
-  | 'cdn-edge'
-  | 'public-server';
 
-export type Device3DId = BuiltinDevice3DId | (string & {});
-
-export interface DeviceLayerSpec {
-  layer: Layer3DId;
-  code: string;
-  title: string;
-  subtitle: string;
-  roleInDevice: string;
-  packetAction: string;
-  accentHex: string;
-  accentNum: number;
-}
-
-export interface Device3DSpec {
-  id: Device3DId;
-  name: string;
-  shortLabel: string;
-  category: 'host' | 'switch' | 'router' | 'gateway' | 'server' | 'nas';
-  ipLabel: string;
-  maxLayer: Layer3DId;
-  layerCapabilityBadge: string;
-  /** Exact TCP/IP layers physically implemented by this device, ordered bottom-to-top */
-  supportedLayers: DeviceLayerSpec[];
-  /** Explicit explanation of why higher layers are NOT unpacked on this device */
-  unpackedBoundaryNote: string;
-  /** World X/Z legacy footprint coordinates */
-  x: number;
-  z: number;
-  /** Optional explicit geographic latitude/longitude on the 3D Earth globe */
-  lat?: number;
-  lon?: number;
-  /** Dimensions of the device enclosure */
-  width: number;
-  depth: number;
-  closedHeight: number;
-  accentHex: string;
-  accentNum: number;
-  /** Camera position + target when the user clicks INTO this device */
-  focusCamPos: [number, number, number];
-  focusCamTarget: [number, number, number];
-}
-
-export interface PacketShellVisibility {
-  l7: boolean;
-  l4: boolean;
-  l3: boolean;
-  l2: boolean;
-}
-
-export interface LifecycleStage3D {
-  id: string;
-  index: number;
-  deviceId: Device3DId;
-  /** Which layer inside `deviceId` is currently processing the packet */
-  activeLayer: Layer3DId;
-  /** Which concrete software/kernel module inside `pc-host` currently holds the packet */
-  activeSoftware?: PcSoftwareId;
-  phaseLabel: string;
-  title: string;
-  detail: string;
-  /** Real-time 3-part spatial/operational telemetry shown simultaneously in 3D & layer hierarchy */
-  whereNow: string;
-  operator: string;
-  nextDestination: string;
-  encapsulationAction: string;
-  shells: PacketShellVisibility;
-  frame: EncodedPacketFrame;
-  tone: 'emerald' | 'violet' | 'sky' | 'teal' | 'amber' | 'rose';
-  dropped?: boolean;
-  dropReason?: string;
-}
-
-export interface ByteProvenanceItem {
-  id: string;
-  layer: 'L2' | 'L3' | 'L4' | 'L7';
-  name: string;
-  valueDisplay: string;
-  byteStart: number;
-  byteLength: number;
-  hexSnippet: string;
-  /** Exact software / OS module / hardware device that created or last rewrote these bytes */
-  stampedBy: string;
-  stampBadge: string;
-  stampTone: 'emerald' | 'violet' | 'sky' | 'teal' | 'amber' | 'rose';
-  /** Clear explanation of what these bytes do in the network */
-  purpose: string;
-  /** True when this exact hop/stage just added or rewrote this byte range */
-  changedAtThisHop: boolean;
-}
-
-export interface PacketIntervention {
-  sourceApp: 'antigravity' | 'chrome';
-  srcIp: string;
-  dstIp: string;
-  ttl: number;
-  protocol: 'TCP' | 'UDP';
-  srcPort: number;
-  dstPort: number;
-  tcpFlags: TcpFlagSet;
-  domain: string;
-  hasEthernetOverride: 'auto' | 'force_eth' | 'force_raw_tun';
-  corruptChecksum: boolean;
-  socketBoundToPhysNic: boolean;
-}
-
-export interface Scenario3DMeta {
-  id: Scenario3DId;
-  name: string;
-  shortName: string;
-  subtitle: string;
-  mode: 'clash' | 'dual-nic';
-  defaultIntervention: PacketIntervention;
-}
-
-export interface LifecycleSandboxContext {
-  topology?: CustomTopologyState;
-  clashRules?: PcClashRuleItem[];
-  sourceDeviceId?: Device3DId;
-  cdnCacheHit?: boolean;
-  tunEnabled?: boolean;
-  fakeIpEnabled?: boolean;
-  /** When true, Tailscale encounters Symmetric NAT and falls back to DERP HTTPS/443 relay instead of STUN P2P */
-  tailscaleDerpFallback?: boolean;
-  /** When true (recommended), Clash bypasses Tailscale 100.64.0.0/10 & ngrok control traffic; when false, demonstrates TUN double-encapsulation conflict */
-  clashBypassOverlays?: boolean;
-  /** Destination target selector for the All-On Multi-Overlay Conflict Lab */
-  multiOverlayTarget?: MultiOverlayTarget;
-}
-
-export interface Lifecycle3DPlan {
-  scenario: Scenario3DMeta;
-  stages: LifecycleStage3D[];
-  verdict: MutatedPacketVerdict;
-  activeLinks: Array<{ from: Device3DId; to: Device3DId; tone: LifecycleStage3D['tone'] }>;
-  intervened: boolean;
-}
 
 /**
  * Physical 3D Device Registry — every device implements ONLY its real OSI/TCP-IP layers:
@@ -417,6 +246,49 @@ export const DEVICES_3D: Record<BuiltinDevice3DId, Device3DSpec> = {
     ],
   },
 
+  'desk-switch': {
+    id: 'desk-switch',
+    name: '书房 2.5G 桌面交换机 (L2 Access Switch)',
+    shortLabel: '书房 2.5G 交换机',
+    category: 'switch',
+    ipLabel: '纯二层接入 · 5 口 2.5GbE · MAC 线速转发',
+    maxLayer: 'L2',
+    layerCapabilityBadge: '仅支持 L1~L2（书房接入交换机）',
+    unpackedBoundaryNote:
+      '摆放在书房桌面下方的高速 2.5G 二层接入交换机：负责将工作站有线网卡与外设汇聚上联至弱电箱核心交换机，仅读 L2 目的 MAC 查 CAM 表线速转发，不改 IP、TTL 永远不变！',
+    x: -9.4,
+    z: 3.2,
+    width: 2.0,
+    depth: 1.45,
+    closedHeight: 0.64,
+    accentHex: '#0891b2',
+    accentNum: 0x0891b2,
+    focusCamPos: [-9.4, 4.3, 9.4],
+    focusCamTarget: [-9.4, 0.35, 3.2],
+    supportedLayers: [
+      {
+        layer: 'L1',
+        code: 'L1',
+        title: '物理层 (5 口 2.5GBASE-T 多千兆电口)',
+        subtitle: '书房工作站有线接入 → Cat6 上联弱电箱',
+        roleInDevice: '以 2.5Gbps 物理电信号接收书房工作站数据帧，零阻塞送往上联干线口。',
+        packetAction: '2.5G 物理电口线速转发',
+        accentHex: '#d97706',
+        accentNum: 0xd97706,
+      },
+      {
+        layer: 'L2',
+        code: 'L2',
+        title: '数据链路层 (书房接入 MAC 学习与查表)',
+        subtitle: '仅读 Dst MAC · 绝不拆 IPv4 · TTL 不变',
+        roleInDevice: '按 MAC CAM 转发表将数据帧精准送往弱电箱核心交换机，L3~L7 保持原样密封。',
+        packetAction: '书房 L2 查表转发 · TTL 不变',
+        accentHex: '#0891b2',
+        accentNum: 0x0891b2,
+      },
+    ],
+  },
+
   'lan-switch': {
     id: 'lan-switch',
     name: '弱电箱千兆管理交换机 (L2 Core Switch)',
@@ -485,6 +357,69 @@ export const DEVICES_3D: Record<BuiltinDevice3DId, Device3DSpec> = {
       'TCP 445 端口会话管理',
       '192.168.50.10 IPv4 接收（TTL 仍为 64）'
     ),
+  },
+
+  'home-firewall': {
+    id: 'home-firewall',
+    name: '家庭边界硬件防火墙 (OPNsense / SPI NGFW)',
+    shortLabel: '家庭边界防火墙',
+    category: 'firewall',
+    ipLabel: '透明串接 · L1~L4 状态检测 (SPI) · ACL 策略',
+    maxLayer: 'L4',
+    layerCapabilityBadge: '支持 L1~L4（家庭状态防火墙）',
+    unpackedBoundaryNote:
+      '串接在弱电箱核心交换机与家庭主路由器之间的硬件状态防火墙！它展开为 L1~L4 四层：不仅校验 IP 头，更深入 L4 检视 TCP/UDP 源目的端口与 SYN/ACK 连接状态表（可随时切换放行 ALLOW / 拦截 DENY），透明串接不扣减 TTL，且绝不解密 L7 TLS 密文！',
+    x: -5.8,
+    z: 0.4,
+    width: 2.25,
+    depth: 1.65,
+    closedHeight: 1.15,
+    accentHex: '#e11d48',
+    accentNum: 0xe11d48,
+    focusCamPos: [-5.8, 5.2, 7.6],
+    focusCamTarget: [-5.8, 1.25, 0.4],
+    supportedLayers: [
+      {
+        layer: 'L1',
+        code: 'L1',
+        title: '物理层 (Trust 内网口 ⇄ Untrust 路由口)',
+        subtitle: '双口串接透明安全网桥 (Inline SPI)',
+        roleInDevice: '位于家庭局域网与主路由之间，对所有出入站比特流实施零旁路串接检测。',
+        packetAction: 'Trust 口 ⇄ Untrust 口透传',
+        accentHex: '#d97706',
+        accentNum: 0xd97706,
+      },
+      {
+        layer: 'L2',
+        code: 'L2',
+        title: '数据链路层 (透明桥接 · 保留 MAC 帧头)',
+        subtitle: '对内网与主路由透明隐身，不改写 MAC',
+        roleInDevice: '校验以太网帧完整性后直接送入 L3/L4 状态检测引擎，放行后原样输出。',
+        packetAction: '透明网桥送检 · MAC 不变',
+        accentHex: '#0891b2',
+        accentNum: 0x0891b2,
+      },
+      {
+        layer: 'L3',
+        code: 'L3',
+        title: '网络层 (IP 源地址防欺骗 & 策略过滤)',
+        subtitle: '核验源/目的 IP 与校验和 · TTL 保持不变',
+        roleInDevice: '检查 IPv4/IPv6 首部与防伪造规则，透明串接模式不扣减 TTL。',
+        packetAction: 'L3 IP 策略核验 · TTL 不变',
+        accentHex: '#0284c7',
+        accentNum: 0x0284c7,
+      },
+      {
+        layer: 'L4',
+        code: 'L4',
+        title: '传输层 (五元组 Conntrack 状态表 · ALLOW/DENY)',
+        subtitle: '检视 TCP/UDP 端口与 SYN/ACK · 不拆解 L7 密文',
+        roleInDevice: '记录合法出站连接状态并比对安全 ACL：放行 (ALLOW) 或当场丢包 (FIREWALL DROP)！',
+        packetAction: 'L4 五元组状态检测裁决',
+        accentHex: '#e11d48',
+        accentNum: 0xe11d48,
+      },
+    ],
   },
 
   'home-router': {
@@ -577,6 +512,49 @@ export const DEVICES_3D: Record<BuiltinDevice3DId, Device3DSpec> = {
         subtitle: '二层桥接透传 · IPv4 与 TTL 完全不动',
         roleInDevice: '将以太网帧封装进 PON 光链路帧上行发送，不拆解 IPv4 头部，TTL 保持 63 不变。',
         packetAction: 'PON 二层光路透传 · TTL 不变',
+        accentHex: '#0891b2',
+        accentNum: 0x0891b2,
+      },
+    ],
+  },
+
+  'olt-switch': {
+    id: 'olt-switch',
+    name: '东京小区 10G OLT 光汇聚交换机 (L2 Aggregation)',
+    shortLabel: '小区光汇聚交换机',
+    category: 'switch',
+    ipLabel: '纯二层光汇聚 · 10G SFP+ · QinQ 双层 VLAN 汇聚',
+    maxLayer: 'L2',
+    layerCapabilityBadge: '仅支持 L1~L2（运营商光汇聚）',
+    unpackedBoundaryNote:
+      '部署在 NTT 接入楼道机房的运营商二层光汇聚交换机 (OLT Aggregation)：汇总整栋居民楼上百户光猫发来的单模光纤，通过 QinQ VLAN 隔离各户流量并上联至 NTT BNG 网关，纯二层设备绝不扣减 TTL！',
+    x: 0.0,
+    z: -1.6,
+    width: 2.25,
+    depth: 1.6,
+    closedHeight: 0.78,
+    accentHex: '#0891b2',
+    accentNum: 0x0891b2,
+    focusCamPos: [0.0, 4.6, 5.4],
+    focusCamTarget: [0.0, 0.4, -1.6],
+    supportedLayers: [
+      {
+        layer: 'L1',
+        code: 'L1',
+        title: '物理层 (10G PON 光口汇聚 → 40G 上联光口)',
+        subtitle: '多户入户单模光纤汇聚整形',
+        roleInDevice: '接收多户家庭光猫上行的 1310nm 激光脉冲，经高速光背板汇聚上联至 NTT BNG。',
+        packetAction: '多路光纤 10G 汇聚透传',
+        accentHex: '#d97706',
+        accentNum: 0xd97706,
+      },
+      {
+        layer: 'L2',
+        code: 'L2',
+        title: '数据链路层 (802.1ad QinQ 双层 VLAN 交换)',
+        subtitle: '打入小区外层 S-VLAN 标签 · TTL 保持不变',
+        roleInDevice: '在二层按小区/住户 VLAN 隔离并转发至 NTT 汇聚网关，绝不拆解 L3 IPv4 与 L4/L7！',
+        packetAction: 'QinQ 二层光汇聚 · TTL 不变',
         accentHex: '#0891b2',
         accentNum: 0x0891b2,
       },
@@ -769,6 +747,49 @@ export const DEVICES_3D: Record<BuiltinDevice3DId, Device3DSpec> = {
     ],
   },
 
+  'dc-tor-switch': {
+    id: 'dc-tor-switch',
+    name: '美西机房 100G 架顶交换机 (ToR Leaf Switch)',
+    shortLabel: '美西架顶交换机',
+    category: 'switch',
+    ipLabel: '纯二层数据中心接入 · 100G QSFP28 · 机柜级线速转发',
+    maxLayer: 'L2',
+    layerCapabilityBadge: '仅支持 L1~L2（100G 架顶 Leaf）',
+    unpackedBoundaryNote:
+      '美西 VPS 机房每个服务器机柜顶部的 Top-of-Rack (ToR) 100G 交换机：将洛杉矶 IXP 下联的高速光纤精准分发到机柜内的代理 VPS 网卡，工作在 L1~L2，纳秒级转发且不扣减 TTL！',
+    x: 9.8,
+    z: -3.4,
+    width: 2.25,
+    depth: 1.6,
+    closedHeight: 0.76,
+    accentHex: '#0891b2',
+    accentNum: 0x0891b2,
+    focusCamPos: [9.8, 4.6, 3.8],
+    focusCamTarget: [9.8, 0.4, -3.4],
+    supportedLayers: [
+      {
+        layer: 'L1',
+        code: 'L1',
+        title: '物理层 (100G QSFP28 上联 → 25G 机柜下行光口)',
+        subtitle: '数据中心低延迟 Cut-Through 光背板',
+        roleInDevice: '在洛杉矶骨干光缆与代理服务器网卡之间提供 100G 线速物理通道。',
+        packetAction: '100G 机柜光纤直通转发',
+        accentHex: '#d97706',
+        accentNum: 0xd97706,
+      },
+      {
+        layer: 'L2',
+        code: 'L2',
+        title: '数据链路层 (机房 VLAN 200 · 硬件 MAC 交换)',
+        subtitle: '精准匹配代理节点 MAC · TTL 保持不变',
+        roleInDevice: '纯二层线速寻址至 45.77.120.88 所在物理宿主机，L3~L7 全程保持密封不动。',
+        packetAction: 'ToR 二层机柜交换 · TTL 不变',
+        accentHex: '#0891b2',
+        accentNum: 0x0891b2,
+      },
+    ],
+  },
+
   'proxy-server': {
     id: 'proxy-server',
     name: '美国洛杉矶代理出口节点 (US-West VPS)',
@@ -794,6 +815,69 @@ export const DEVICES_3D: Record<BuiltinDevice3DId, Device3DSpec> = {
       'TCP 443 入站解密 + 分配全新出站源端口发往 Google',
       '彻底剥离日本 IP 126.158.42.19 → 换用美国源 IP 45.77.120.88 (新 TTL=64)'
     ),
+  },
+
+  'cloud-firewall': {
+    id: 'cloud-firewall',
+    name: '硅谷云园区边界防火墙 (Enterprise NGFW · DDoS 清洗)',
+    shortLabel: '云园区防火墙',
+    category: 'firewall',
+    ipLabel: '云安全网关 · L1~L4 DDoS 清洗 & 状态 ACL 防护',
+    maxLayer: 'L4',
+    layerCapabilityBadge: '支持 L1~L4（云园区边界防火墙）',
+    unpackedBoundaryNote:
+      '守护硅谷云园区 CDN 与源站服务器的第一道企业级硬件防火墙 (NGFW)！支持展开至 L1~L4，在流量进入 CDN 之前完成 SYN Flood 清洗、端口白名单核验与五元组状态检测（可在设置中切换放行 / 拦截），不扣减 TTL，也不拆解终端 TLS 密文！',
+    x: 10.2,
+    z: 0.4,
+    width: 2.3,
+    depth: 1.7,
+    closedHeight: 1.25,
+    accentHex: '#e11d48',
+    accentNum: 0xe11d48,
+    focusCamPos: [10.2, 5.4, 7.8],
+    focusCamTarget: [10.2, 1.3, 0.4],
+    supportedLayers: [
+      {
+        layer: 'L1',
+        code: 'L1',
+        title: '物理层 (400G 云入口光口 ⇄ 内网清洗总线)',
+        subtitle: '数据中心线速硬件串联清洗',
+        roleInDevice: '承接来自互联网/代理节点的万兆级入站流量，无阻塞导入硬件防火墙阵列。',
+        packetAction: '400G 云安全入口串接',
+        accentHex: '#d97706',
+        accentNum: 0xd97706,
+      },
+      {
+        layer: 'L2',
+        code: 'L2',
+        title: '数据链路层 (高速透明网桥 · 畸形帧过滤)',
+        subtitle: '丢弃畸形 L2 帧 · 正常帧保持 MAC 透传',
+        roleInDevice: '过滤底层异常广播与畸形以太网帧，将合法流量送入 L3/L4 清洗引擎。',
+        packetAction: '二层畸形帧过滤透传',
+        accentHex: '#0891b2',
+        accentNum: 0x0891b2,
+      },
+      {
+        layer: 'L3',
+        code: 'L3',
+        title: '网络层 (IP 威胁情报黑名单 & 抗 IP 洪泛)',
+        subtitle: '核验源 IP 信誉与包头合法性 · TTL 不变',
+        roleInDevice: '实时比对全球威胁情报库与源 IP 信誉，透明串接不扣减 TTL。',
+        packetAction: 'L3 源 IP 信誉核验 · TTL 不变',
+        accentHex: '#0284c7',
+        accentNum: 0x0284c7,
+      },
+      {
+        layer: 'L4',
+        code: 'L4',
+        title: '传输层 (SYN Flood 清洗 · TCP/443 白名单 ACL)',
+        subtitle: '核验五元组与合法业务端口 · ALLOW / DENY',
+        roleInDevice: '只放行受保护的 443/80 等业务端口与合法 TCP 握手；策略设为拦截时当场丢包 (DROP)！',
+        packetAction: 'L4 DDoS 清洗 & ACL 裁决',
+        accentHex: '#e11d48',
+        accentNum: 0xe11d48,
+      },
+    ],
   },
 
   'cdn-edge': {
@@ -914,15 +998,15 @@ function makeFiveLayerServerSpecs(
 export const SCENARIOS_3D: Record<Scenario3DId, Scenario3DMeta> = {
   jp_us_gemini_tun: {
     id: 'jp_us_gemini_tun',
-    name: '日本用户 (Antigravity + Clash) → 美国代理 IP → 访问 Gemini',
-    shortName: '日本→美IP→Gemini',
+    name: '日本浏览器 (Chrome + Clash 系统代理) → 美国代理 IP → 访问 Gemini',
+    shortName: '浏览器→代理→Gemini',
     subtitle:
-      '东京电脑 Antigravity → Clash TUN + Clash 核心 → 东京路由器 (SNAT+TTL-1) → 日本 NTT → 美国节点 (45.77.120.88) → Google Gemini',
+      '东京电脑 Chrome 浏览器（未开 TUN · 走系统代理 127.0.0.1:7890）→ Clash 核心加密 → 东京路由 (SNAT+TTL-1) → 美国节点 (45.77.120.88) → Google Gemini',
     mode: 'clash',
     defaultIntervention: {
-      sourceApp: 'antigravity',
-      srcIp: '198.18.0.1',
-      dstIp: '198.18.0.11',
+      sourceApp: 'chrome',
+      srcIp: '192.168.1.105',
+      dstIp: '142.250.190.46',
       ttl: 64,
       protocol: 'TCP',
       srcPort: 54218,
@@ -1533,7 +1617,45 @@ export function build3DPacketLifecycle(
       const dev = allDevices[hopId];
       if (!dev) continue;
       const nextDev = allDevices[transitIds[i + 1] ?? 'public-server'];
-      if (dev.maxLayer === 'L2') {
+      if (dev.category === 'firewall') {
+        const fwDenied = topology.deviceConfigs[hopId]?.firewallAction === 'DENY';
+        const f = mkV6({ hasEthernet: true });
+        if (fwDenied) {
+          pushStage({
+            id: `ipv6-fw-drop-${hopId}-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L4',
+            phaseLabel: `${dev.shortLabel} · L4 安全策略拦截 [ DROP ]`,
+            title: `${dev.shortLabel}拦截 IPv6 连接 (${srcV6}:${intervention.srcPort} → :${intervention.dstPort}) [ FIREWALL DROP ]`,
+            detail: `当前防火墙策略已设为「拦截 (DENY)」！设备在 L4 查验五元组与端口后直接丢弃该 IPv6 数据包，阻止流量继续通行。`,
+            whereNow: `${dev.shortLabel} · L4 状态检测防火墙 (L1~L4)`,
+            operator: `${dev.shortLabel} L4 SPI ACL 规则引擎`,
+            nextDestination: '已拦截丢弃 [ FIREWALL DROP ]',
+            encapsulationAction: 'ACL DENY · 防火墙丢包',
+            shells: { l7: true, l4: true, l3: true, l2: true },
+            frame: f,
+            tone: 'rose',
+            dropped: true,
+            dropReason: `${dev.shortLabel} 策略为 DENY，已在 L4 拦截该 IPv6 流量。`,
+          });
+          return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+        }
+        pushStage({
+          id: `ipv6-fw-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L4',
+          phaseLabel: `${dev.shortLabel} · L4 IPv6 状态检测放行 (ALLOW)`,
+          title: `${dev.shortLabel}核验 IPv6 五元组与 TCP :${intervention.dstPort} 状态表 → 放行 (Hop=${hopLimit})`,
+          detail: `透明串接防火墙展开至 L4 检视源/目的 IPv6 与端口号，确认符合安全策略后原样放行，且不扣减 Hop Limit (${hopLimit})、不解密 L7！`,
+          whereNow: `${dev.shortLabel} · L4 状态检测层 (支持 L1~L4)`,
+          operator: `${dev.shortLabel} IPv6 Conntrack 状态检测引擎`,
+          nextDestination: `放行送往「${nextDev?.shortLabel ?? '下一跳'}」`,
+          encapsulationAction: `L4 SPI ALLOW · Hop=${hopLimit}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: 'amber',
+        });
+      } else if (dev.maxLayer === 'L2') {
         pushStage({
           id: `ipv6-hop-${hopId}-${i}`,
           deviceId: hopId,
@@ -1613,8 +1735,8 @@ export function build3DPacketLifecycle(
       operator: 'Google GFE IPv6 服务集群 (端到端直连)',
       nextDestination: `沿原 IPv6 路由直接回包至 ${srcV6}:${intervention.srcPort}`,
       encapsulationAction: 'IPv6 端到端拆封 · 源地址零改写',
-      shells: { l7: true, l4: true, l3: true, l2: true },
-      frame: mkV6({ hasEthernet: true }),
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkV6({ hasEthernet: false }),
       tone: 'emerald',
     });
 
@@ -1673,14 +1795,30 @@ export function build3DPacketLifecycle(
       activeSoftware: 'os-kernel',
       phaseLabel: `${sourceLabel} · L4+L3 封装私有源地址 ${lanIp}:${lanPort}`,
       title: `封装 IPv4 + TCP (${lanIp}:${lanPort} → ${dstIp}:${intervention.dstPort})`,
-      detail: `此时数据包携带私有内网源地址 ${lanIp}:${lanPort}；若不经 NAT 直接送上互联网，目标服务器无法回包。`,
-      whereNow: `${sourceLabel} · L3 网络层 → 准备发往家庭主路由`,
+      detail: `此时数据包在 OS 协议栈完成 L4 TCP 与 L3 IPv4 封装，携带私有内网源地址 ${lanIp}:${lanPort}（尚未加装物理网卡 MAC 头）；若不经 NAT 直接送上互联网，目标服务器无法回包。`,
+      whereNow: `${sourceLabel} · L3 网络层 → 查默认路由交物理网卡`,
       operator: 'OS 内核 TCP/IPv4 协议栈',
-      nextDestination: '经 Wi-Fi 6 AP 与弱电箱交换机送往家庭主路由器',
+      nextDestination: `递交本机 L2 物理网卡封装 14B 以太网帧头`,
       encapsulationAction: `私有五元组 ${lanIp}:${lanPort}`,
+      shells: { l7: true, l4: true, l3: true, l2: false },
+      frame: mkNat({ hasEthernet: false }),
+      tone: 'sky',
+    });
+
+    pushStage({
+      id: 'cgnat-pc-l2',
+      deviceId: sourceDeviceId,
+      activeLayer: 'L2',
+      phaseLabel: `${sourceLabel} · L2 物理网卡封装以太网帧头`,
+      title: `物理网卡补齐 14B Ethernet / 802.11 帧头 (Dst MAC = 家庭主路由)`,
+      detail: `通过 ARP 解析默认网关 192.168.1.1 的硬件 MAC 地址，在 IPv4 数据报前追加 14 字节 L2 帧头后发送至无线/有线局域网。`,
+      whereNow: `${sourceLabel} · L2 物理网卡`,
+      operator: 'Wi-Fi / 以太网卡驱动 + ARP 协议',
+      nextDestination: '经 Wi-Fi 6 AP 与弱电箱交换机送往家庭主路由器',
+      encapsulationAction: '封装 [ L2 Eth | L3 | L4 | L7 ]',
       shells: { l7: true, l4: true, l3: true, l2: true },
       frame: mkNat({ hasEthernet: true }),
-      tone: 'sky',
+      tone: 'teal',
     });
 
     const natPath = resolveWiredRoute(
@@ -1720,7 +1858,45 @@ export function build3DPacketLifecycle(
       if (!dev) continue;
       const nextDev = allDevices[transitIds[i + 1] ?? 'public-server'];
 
-      if (dev.maxLayer === 'L2') {
+      if (dev.category === 'firewall') {
+        const fwDenied = topology.deviceConfigs[hopId]?.firewallAction === 'DENY';
+        const f = mkNat({ hasEthernet: true });
+        if (fwDenied) {
+          pushStage({
+            id: `cgnat-fw-drop-${hopId}-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L4',
+            phaseLabel: `${dev.shortLabel} · L4 策略拦截 [ DROP ]`,
+            title: `${dev.shortLabel}拦截连接 ${curSrcIp}:${curSrcPort} → :${intervention.dstPort} [ FIREWALL DROP ]`,
+            detail: `该防火墙安全策略已设为「拦截 (DENY)」，在 L4 状态检测层直接阻断并丢弃数据包！`,
+            whereNow: `${dev.shortLabel} · L4 状态检测层 (支持 L1~L4)`,
+            operator: `${dev.shortLabel} L4 ACL 安全策略引擎`,
+            nextDestination: '已拦截丢弃 [ FIREWALL DROP ]',
+            encapsulationAction: 'ACL DENY · 防火墙丢包',
+            shells: { l7: true, l4: true, l3: true, l2: true },
+            frame: f,
+            tone: 'rose',
+            dropped: true,
+            dropReason: `${dev.shortLabel} 安全策略为 DENY，已在 L4 阻断。`,
+          });
+          return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+        }
+        pushStage({
+          id: `cgnat-fw-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L4',
+          phaseLabel: `${dev.shortLabel} · L4 状态检测放行 (ALLOW)`,
+          title: `${dev.shortLabel}登记五元组 ${curSrcIp}:${curSrcPort} → ${dstIp}:${intervention.dstPort} · 放行 (TTL=${ttl})`,
+          detail: `透明串接防火墙检查 L3 IP 与 L4 端口及 TCP 握手状态后放行，不改 NAT 地址、不扣减 TTL (${ttl})。`,
+          whereNow: `${dev.shortLabel} · L4 状态检测层 (支持 L1~L4)`,
+          operator: `${dev.shortLabel} SPI 状态表引擎`,
+          nextDestination: `送往「${nextDev?.shortLabel ?? '下一跳'}」`,
+          encapsulationAction: `L4 SPI ALLOW · TTL=${ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: true },
+          frame: f,
+          tone: 'amber',
+        });
+      } else if (dev.maxLayer === 'L2') {
         pushStage({
           id: `cgnat-hop-${hopId}-${i}`,
           deviceId: hopId,
@@ -1813,8 +1989,8 @@ export function build3DPacketLifecycle(
       operator: '目标服务器 TLS/HTTP 引擎',
       nextDestination: `回包沿两级 NAT 反向映射还原至家庭电脑 ${lanIp}:${lanPort}`,
       encapsulationAction: `双层 NAT 抵达 · 源=${ispPublicIp}:${ispPublicPort}`,
-      shells: { l7: true, l4: true, l3: true, l2: true },
-      frame: mkNat({ hasEthernet: true }),
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkNat({ hasEthernet: false }),
       tone: 'emerald',
     });
 
@@ -1861,8 +2037,8 @@ export function build3DPacketLifecycle(
       operator: 'frpc / Tunnel 客户端 (主动出站打通双层 NAT)',
       nextDestination: '经弱电箱交换机发往家庭主路由器（触发第一层 NAT 登记）',
       encapsulationAction: 'frpc 主动出站建隧道 [ :51800→:7000 ]',
-      shells: { l7: true, l4: true, l3: true, l2: true },
-      frame: mkFrp(nasIp, frpsIp, nasTunnelPort, frpsPort, 64),
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkFrp(nasIp, frpsIp, nasTunnelPort, frpsPort, 64, false),
       tone: 'emerald',
     });
 
@@ -2006,8 +2182,8 @@ export function build3DPacketLifecycle(
       operator: 'frpc 解封装 + 本机 NAS 服务 (127.0.0.1:8080)',
       nextDestination: '响应沿同条反向隧道回传给公网访问者 · 双向贯通！',
       encapsulationAction: '内网穿透成功 · 交付 NAS 本地服务',
-      shells: { l7: true, l4: true, l3: true, l2: true },
-      frame: mkFrp(frpsIp, nasIp, frpsPort, nasTunnelPort, 61),
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkFrp(frpsIp, nasIp, frpsPort, nasTunnelPort, 61, false),
       tone: 'emerald',
     });
 
@@ -2073,7 +2249,7 @@ export function build3DPacketLifecycle(
       operator: 'Tailscale MagicDNS (100.100.100.100) + 应用进程',
       nextDestination: `交给本机 L3 OS 路由表仲裁（比对 /24、/10、/1、/0 前缀长度）`,
       encapsulationAction: `生成组网内层载荷 [ → ${tsPeerIp}:22/443 ]`,
-      shells: { l7: true, l4: true, l3: false, l2: false },
+      shells: { l7: true, l4: false, l3: false, l2: false },
       frame: mkTs(tsLocalIp, tsPeerIp, 'TCP', 54120, 443, 64, false, 'TLS_CLIENT_HELLO'),
       tone: 'emerald',
     });
@@ -2310,8 +2486,8 @@ export function build3DPacketLifecycle(
         ? '⚠️ 警告：Clash TUN 0/1 正在拦截 ngrok 的出站控制隧道！'
         : '经本机默认物理网卡出站，在两级 NAT 中登记合法 Conntrack 隧道',
       encapsulationAction: 'ngrok 主动建连 [ :58320 → Edge:443 ]',
-      shells: { l7: true, l4: true, l3: true, l2: !hijackedByClash },
-      frame: mkNg(pcLanIp, ngrokEdgeIp, ngrokPort, 443, 64, !hijackedByClash),
+      shells: { l7: true, l4: false, l3: false, l2: false },
+      frame: mkNg(pcLanIp, ngrokEdgeIp, ngrokPort, 443, 64, false),
       tone: 'amber',
     });
 
@@ -2538,17 +2714,58 @@ export function build3DPacketLifecycle(
     return { ...gemPlan, scenario, intervened };
   }
 
-  // --- STAGE 1: PC L7 BIRTH (ANTIGRAVITY or CHROME) ---
+  // --- STAGE 1: PC L7 BIRTH (CHROME BROWSER or ANTIGRAVITY) ---
   const isAntigravity = intervention.sourceApp === 'antigravity';
   const appDisplayName = isAntigravity ? 'Antigravity AI 软件' : 'Chrome 浏览器';
-  const initialSrcIp =
-    tunEnabled && fakeIpEnabled && isFakeIpDst ? '198.18.0.1' : pcLanIp;
+
+  const tunInterceptForFlow =
+    tunEnabled &&
+    !intervention.socketBoundToPhysNic &&
+    !isDnsDst &&
+    !isLanNasDst &&
+    (scenario.mode === 'clash' || Boolean(sandbox?.clashRules));
+
+  // When TUN is OFF, Chrome browser honors OS System Proxy (127.0.0.1:7890) via HTTP CONNECT,
+  // whereas non-browser desktop/CLI apps (Antigravity) ignore System Proxy unless TUN is enabled!
+  const systemProxyActiveForFlow =
+    !tunEnabled &&
+    !isAntigravity &&
+    !intervention.socketBoundToPhysNic &&
+    !isDnsDst &&
+    !isLanNasDst &&
+    (scenario.mode === 'clash' || Boolean(sandbox?.clashRules));
+
+  const clashActiveForFlow = tunInterceptForFlow || systemProxyActiveForFlow;
+
+  const useFakeIpInTun =
+    tunInterceptForFlow &&
+    fakeIpEnabled &&
+    (isFakeIpDst || (!intervened && scenarioId === 'jp_us_gemini_tun'));
+
+  const initialSrcIp = systemProxyActiveForFlow
+    ? '127.0.0.1'
+    : useFakeIpInTun
+      ? '198.18.0.1'
+      : pcLanIp;
+  const initialDstIp = systemProxyActiveForFlow
+    ? '127.0.0.1'
+    : useFakeIpInTun
+      ? '198.18.0.11'
+      : intervention.dstIp;
+  const initialDstPort = systemProxyActiveForFlow ? 7890 : intervention.dstPort;
+  const initialL7Type: PacketDraft['l7Type'] =
+    systemProxyActiveForFlow && !intervention.tcpFlags.rst ? 'HTTP_CONNECT' : l7Kind;
+
   const birthFrame = encodePacketFrame(
     makeDraft(intervention, {
       hasEthernet: false,
       srcIp: initialSrcIp,
-      l7Type: l7Kind,
-      kernelNote: `${appDisplayName} 在应用层生成原始业务数据载荷（如访问 ${intervention.domain} 的 TLS ClientHello），尚未加装下层协议壳。`,
+      dstIp: initialDstIp,
+      dstPort: initialDstPort,
+      l7Type: initialL7Type,
+      kernelNote: systemProxyActiveForFlow
+        ? `系统代理模式（未开 TUN）：${appDisplayName} 主动读取系统代理 127.0.0.1:7890，直接发送 HTTP CONNECT ${intervention.domain}:443，无需本地 DNS 解析也无需 Fake-IP。`
+        : `${appDisplayName} 在应用层生成原始业务数据载荷（如访问 ${intervention.domain} 的 TLS ClientHello），尚未加装下层协议壳。`,
     })
   );
   pushStage({
@@ -2556,19 +2773,31 @@ export function build3DPacketLifecycle(
     deviceId: sourceDeviceId,
     activeLayer: 'L7',
     activeSoftware: intervention.sourceApp,
-    phaseLabel: `${sourceLabel} · L7 ${isAntigravity ? 'Antigravity' : 'Chrome'} 发起请求`,
+    phaseLabel: systemProxyActiveForFlow
+      ? `${sourceLabel} · L7 Chrome 走系统代理 (:7890 · 未开 TUN)`
+      : `${sourceLabel} · L7 ${isAntigravity ? 'Antigravity' : 'Chrome'} 发起请求`,
     title: isDnsDst
       ? `${appDisplayName} 发起 DNS 域名解析查询 (${intervention.domain})`
-      : `用户在「${sourceLabel}」的 ${appDisplayName} 中发起请求 (${intervention.domain || intervention.dstIp})`,
-    detail: isFakeIpDst && tunEnabled && fakeIpEnabled
-      ? `「${sourceLabel}」中的「${appDisplayName}」请求「${intervention.domain}」，Clash DNS 0ms 签发 Fake-IP ${intervention.dstIp}（桌面软件常忽略系统代理，后续将由 Clash TUN 在 L3 接管）。`
-      : `「${appDisplayName}」进程构造 L7 应用载荷（目标 ${intervention.domain || intervention.dstIp}），调用系统 Socket API 准备向下层递交封包。`,
+      : systemProxyActiveForFlow
+        ? `${appDisplayName} 读取系统代理 127.0.0.1:7890，发送 CONNECT ${intervention.domain}:443`
+        : `用户在「${sourceLabel}」的 ${appDisplayName} 中发起请求 (${intervention.domain || intervention.dstIp})`,
+    detail: systemProxyActiveForFlow
+      ? `当前未开启 Clash TUN 模式！${appDisplayName} 遵循操作系统代理设置 (ProxyServer=127.0.0.1:7890)，直接将原始域名「${intervention.domain}:443」封装进 HTTP CONNECT 报文发往本机 7890 端口，不改动系统路由表，也不需要 Fake-IP。`
+      : useFakeIpInTun
+        ? `「${sourceLabel}」中的「${appDisplayName}」请求「${intervention.domain}」，Clash DNS 0ms 签发 Fake-IP ${initialDstIp}（后续将由 Clash TUN 虚拟网卡在 L3 接管）。`
+        : `「${appDisplayName}」进程构造 L7 应用载荷（目标 ${intervention.domain || intervention.dstIp}），调用系统 Socket API 准备向下层递交封包。`,
     whereNow: `${sourceLabel} · L7 应用层 → ${isAntigravity ? 'Antigravity 软件进程' : 'Chrome 浏览器进程'}`,
     operator: isDnsDst
       ? `${appDisplayName} + 系统 DNS 解析器`
-      : `${appDisplayName} (写入 TLS 1.3 SNI=${intervention.domain})`,
-    nextDestination: `向下递交本机 L4 ${intervention.protocol} 传输层（封装端口 :${intervention.srcPort} → :${intervention.dstPort}）`,
-    encapsulationAction: `${isAntigravity ? 'Antigravity' : 'Chrome'} 生成 [ L7 ]`,
+      : systemProxyActiveForFlow
+        ? `${appDisplayName} (HTTP CONNECT ${intervention.domain}:443 → 127.0.0.1:7890)`
+        : `${appDisplayName} (写入 TLS 1.3 SNI=${intervention.domain})`,
+    nextDestination: systemProxyActiveForFlow
+      ? `向下递交本机 L4 TCP 传输层（连接本机 Clash 端口 :${intervention.srcPort} → :7890）`
+      : `向下递交本机 L4 ${intervention.protocol} 传输层（封装端口 :${intervention.srcPort} → :${initialDstPort}）`,
+    encapsulationAction: systemProxyActiveForFlow
+      ? 'Chrome 生成 [ L7 HTTP CONNECT ]'
+      : `${isAntigravity ? 'Antigravity' : 'Chrome'} 生成 [ L7 ]`,
     shells: { l7: true, l4: false, l3: false, l2: false },
     frame: birthFrame,
     tone: 'emerald',
@@ -2579,24 +2808,38 @@ export function build3DPacketLifecycle(
     makeDraft(intervention, {
       hasEthernet: false,
       srcIp: initialSrcIp,
-      l7Type: l7Kind,
-      kernelNote: `传输层写入端口四元组 :${intervention.srcPort} → :${intervention.dstPort}。`,
+      dstIp: initialDstIp,
+      dstPort: initialDstPort,
+      l7Type: initialL7Type,
+      kernelNote: systemProxyActiveForFlow
+        ? `传输层写入本地代理端口四元组 :${intervention.srcPort} → :7890（Clash 混合入站端口）。`
+        : `传输层写入端口四元组 :${intervention.srcPort} → :${initialDstPort}。`,
     })
   );
   pushStage({
     id: 'pc-l4-encap',
     deviceId: sourceDeviceId,
     activeLayer: 'L4',
-    phaseLabel: `${sourceLabel} · L4 传输层封装`,
-    title: `套上 ${intervention.protocol} 头部 (:${intervention.srcPort} → :${intervention.dstPort})`,
+    phaseLabel: systemProxyActiveForFlow
+      ? `${sourceLabel} · L4 TCP 封装 (目的端口 :7890)`
+      : `${sourceLabel} · L4 传输层封装`,
+    title: systemProxyActiveForFlow
+      ? `套上 TCP 头部 (:${intervention.srcPort} → :7890 本机 Clash 代理端口)`
+      : `套上 ${intervention.protocol} 头部 (:${intervention.srcPort} → :${initialDstPort})`,
     detail:
       intervention.protocol === 'TCP' && intervention.tcpFlags.rst
         ? '你已手动置位 TCP RST (0x04) 标志位！该控制帧将立即强行复位连接。'
-        : `操作系统内核在 L7 载荷外包裹 ${intervention.protocol === 'TCP' ? '20B TCP' : '8B UDP'} 外壳，写入端口号、序号与标志位。`,
+        : systemProxyActiveForFlow
+          ? '操作系统内核在 HTTP CONNECT 载荷外包裹 20B TCP 首部，目的端口指向本机 Clash 监听的混合端口 :7890（而非目标服务器的 :443）。'
+          : `操作系统内核在 L7 载荷外包裹 ${intervention.protocol === 'TCP' ? '20B TCP' : '8B UDP'} 外壳，写入端口号、序号与标志位。`,
     whereNow: `${sourceLabel} · L4 传输层 (${intervention.protocol} 协议栈)`,
     operator: `操作系统内核 ${intervention.protocol} Socket 协议栈`,
-    nextDestination: `向下递交本机 L3 网络层（封装 IPv4 ${initialSrcIp} → ${intervention.dstIp} 并查路由表）`,
-    encapsulationAction: `封装 [ L4 ${intervention.protocol} | L7 ]`,
+    nextDestination: systemProxyActiveForFlow
+      ? '向下递交本机 L3 网络层（目的 IP=127.0.0.1，经本机回环 lo0 送达 Clash）'
+      : `向下递交本机 L3 网络层（封装 IPv4 ${initialSrcIp} → ${initialDstIp} 并查路由表）`,
+    encapsulationAction: systemProxyActiveForFlow
+      ? '封装 [ L4 TCP :7890 | L7 ]'
+      : `封装 [ L4 ${intervention.protocol} | L7 ]`,
     shells: { l7: true, l4: true, l3: false, l2: false },
     frame: l4Frame,
     tone: intervention.protocol === 'TCP' && intervention.tcpFlags.rst ? 'amber' : 'violet',
@@ -2607,8 +2850,12 @@ export function build3DPacketLifecycle(
     makeDraft(intervention, {
       hasEthernet: false,
       srcIp: initialSrcIp,
-      l7Type: l7Kind,
-      kernelNote: `封装 20B IPv4 头部：TTL=${intervention.ttl}，RFC 1071 校验和 ${birthFrame.ipv4ChecksumHex}。`,
+      dstIp: initialDstIp,
+      dstPort: initialDstPort,
+      l7Type: initialL7Type,
+      kernelNote: systemProxyActiveForFlow
+        ? `封装 20B IPv4 头部 (127.0.0.1 → 127.0.0.1)，命中回环路由 127.0.0.0/8 (lo0)，直接在本机内存递交给 Clash :7890。`
+        : `封装 20B IPv4 头部：TTL=${intervention.ttl}，RFC 1071 校验和 ${birthFrame.ipv4ChecksumHex}。`,
     })
   );
 
@@ -2643,39 +2890,44 @@ export function build3DPacketLifecycle(
     return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
   }
 
-  const clashActiveForFlow =
-    tunEnabled &&
-    !intervention.socketBoundToPhysNic &&
-    !isDnsDst &&
-    !isLanNasDst &&
-    (scenario.mode === 'clash' || Boolean(sandbox?.clashRules));
-
   pushStage({
     id: 'pc-l3-route',
     deviceId: sourceDeviceId,
     activeLayer: 'L3',
-    activeSoftware: clashActiveForFlow ? 'clash-tun' : 'os-kernel',
-    phaseLabel: clashActiveForFlow
+    activeSoftware: tunInterceptForFlow ? 'clash-tun' : 'os-kernel',
+    phaseLabel: tunInterceptForFlow
       ? `${sourceLabel} · L3 Clash TUN 虚拟网卡劫持`
-      : `${sourceLabel} · L3 网络层封装与查表`,
-    title: `封装 IPv4 (${initialSrcIp} → ${intervention.dstIp}) 并执行 LPM 路由匹配`,
-    detail: clashActiveForFlow
+      : systemProxyActiveForFlow
+        ? `${sourceLabel} · L3 本机回环接口 (lo0 → 127.0.0.1:7890)`
+        : `${sourceLabel} · L3 网络层封装与查表`,
+    title: systemProxyActiveForFlow
+      ? '封装 IPv4 (127.0.0.1 → 127.0.0.1) · 经回环 lo0 送交 Clash :7890'
+      : `封装 IPv4 (${initialSrcIp} → ${initialDstIp}) 并执行 LPM 路由匹配`,
+    detail: tunInterceptForFlow
       ? `命中 Clash 注入的 0.0.0.0/1 劫持路由，操作系统把 ${appDisplayName} 发出的纯三层裸包 (0x45，无 L2 帧头) 拐入「Clash TUN 虚拟网卡」！`
-      : `套上 20B IPv4 头部（TTL=${intervention.ttl}，校验和 ${l3Frame.ipv4ChecksumHex}），按 32 位最长前缀匹配确定出站物理网卡。`,
-    whereNow: clashActiveForFlow
+      : systemProxyActiveForFlow
+        ? '未开启 TUN 模式！系统路由表没有 0.0.0.0/1 虚拟网卡劫持，数据包仅通过本地回环接口 lo0 (127.0.0.1) 在内核内存内部完成投递，无需物理 MAC 帧头，直接送达本机 Clash :7890 混合端口。'
+        : `套上 20B IPv4 头部（TTL=${intervention.ttl}，校验和 ${l3Frame.ipv4ChecksumHex}），按 32 位最长前缀匹配确定出站物理网卡。`,
+    whereNow: tunInterceptForFlow
       ? `${sourceLabel} · L3 网络层 → Clash TUN 虚拟网卡 (utun)`
-      : `${sourceLabel} · L3 网络层 → OS IPv4 路由表`,
-    operator: clashActiveForFlow
+      : systemProxyActiveForFlow
+        ? `${sourceLabel} · L3 网络层 → 本机回环接口 (lo0 · 127.0.0.1)`
+        : `${sourceLabel} · L3 网络层 → OS IPv4 路由表`,
+    operator: tunInterceptForFlow
       ? 'OS 内核路由表 (0.0.0.0/1) + Clash TUN 虚拟网卡驱动'
-      : 'OS 内核 IPv4 LPM 最长前缀匹配引擎',
+      : systemProxyActiveForFlow
+        ? 'OS 内核回环路由 (127.0.0.0/8 → lo0 · 无 TUN)'
+        : 'OS 内核 IPv4 LPM 最长前缀匹配引擎',
     nextDestination: clashActiveForFlow
-      ? `送回本机 L7「Clash 核心软件」（匹配规则 ${ruleMatch.matchedRule}）`
+      ? `送回本机 L7「Clash 核心软件${systemProxyActiveForFlow ? ' :7890' : ''}」（匹配规则 ${ruleMatch.matchedRule}）`
       : isLanNasDst
         ? '向下递交本机 L2 有线物理网卡（封装 NAS 局域网 MAC）'
         : '向下递交本机 L2 物理网卡（经家庭局域网发往主路由器）',
-    encapsulationAction: clashActiveForFlow
+    encapsulationAction: tunInterceptForFlow
       ? 'Clash TUN 截获纯 L3 裸包 [ L3 | L4 | L7 ]'
-      : '封装 [ L3 IPv4 | L4 | L7 ]',
+      : systemProxyActiveForFlow
+        ? 'lo0 本地回环直交 Clash :7890 [ L3 | L4 | L7 ]'
+        : '封装 [ L3 IPv4 | L4 | L7 ]',
     shells: { l7: true, l4: true, l3: true, l2: false },
     frame: l3Frame,
     tone: 'sky',
@@ -2761,6 +3013,40 @@ export function build3DPacketLifecycle(
             frame: hopFrame,
             tone: 'teal',
           });
+        } else if (hopId === 'olt-switch') {
+          const vlanNote = devCfg?.vlanId ? `QinQ S-VLAN ${devCfg.vlanId} · ` : 'QinQ 汇聚 · ';
+          pushStage({
+            id: `hop-${hopId}-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L2',
+            phaseLabel: '小区 10G OLT 光汇聚交换机 · 仅 L1~L2 光纤汇聚',
+            title: `小区光汇聚交换机 (${vlanNote}仅 L1~L2) 汇聚多户光路上联 · TTL 保持 ${state.ttl}`,
+            detail: `运营商楼道机房内的 10G OLT 二层汇聚交换机：汇集整栋楼所有光猫单模光纤并打上小区 VLAN 隔离，绝不拆解 L3 IPv4，因此 TTL 维持 ${state.ttl} 不变！`,
+            whereNow: '小区 10G OLT 光汇聚交换机 · L2 数据链路层 (仅支持 L1~L2)',
+            operator: `10G OLT 光汇聚交换芯片 (${vlanNote}MAC/VLAN 转发)`,
+            nextDestination: `经 40G 汇聚光纤上联至「${nextDevName}」`,
+            encapsulationAction: `OLT 二层光汇聚 · TTL 保持 ${state.ttl}`,
+            shells: { l7: true, l4: true, l3: true, l2: hopFrame.draft.hasEthernet },
+            frame: hopFrame,
+            tone: 'teal',
+          });
+        } else if (hopId === 'dc-tor-switch') {
+          const vlanNote = devCfg?.vlanId ? `VLAN ${devCfg.vlanId} · ` : '';
+          pushStage({
+            id: `hop-${hopId}-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L2',
+            phaseLabel: '美西机房 100G 架顶交换机 (ToR) · 仅 L1~L2 线速交换',
+            title: `100G 架顶 Leaf 交换机 (${vlanNote}仅 L1~L2) 直通分发至机柜服务器 · TTL 保持 ${state.ttl}`,
+            detail: `数据中心机柜顶部的 100G QSFP28 架顶交换机仅工作在 L1~L2：查硬件 MAC 转发表纳秒级直通送往目标机柜宿主网卡，不扣减 TTL！`,
+            whereNow: '美西机房 100G 架顶交换机 (ToR) · L2 数据链路层 (仅支持 L1~L2)',
+            operator: `100G ToR Cut-Through ASIC (${vlanNote}MAC CAM 表)`,
+            nextDestination: `经 25G 机柜光纤下行直连「${nextDevName}」`,
+            encapsulationAction: `100G ToR 二层线速交换 · TTL=${state.ttl}`,
+            shells: { l7: true, l4: true, l3: true, l2: hopFrame.draft.hasEthernet },
+            frame: hopFrame,
+            tone: 'teal',
+          });
         } else {
           const vlanNote = devCfg?.vlanId ? `VLAN ${devCfg.vlanId} · ` : '';
           pushStage({
@@ -2779,6 +3065,74 @@ export function build3DPacketLifecycle(
             tone: 'teal',
           });
         }
+        continue;
+      }
+
+      if (dev.category === 'firewall') {
+        // Transparent Inline Stateful Firewall (L1~L4): inspects L3 IP + L4 Ports/Flags without decrementing TTL or decrypting L7!
+        const hopFrame = encodePacketFrame(
+          makeDraft(intervention, {
+            hasEthernet: true,
+            srcMac: state.srcMac,
+            dstMac: 'c0:56:27:aa:bb:01',
+            srcIp: state.srcIp,
+            dstIp: state.dstIp,
+            ttl: state.ttl,
+            l7Type: state.l7Type,
+          })
+        );
+        lastFrame = hopFrame;
+
+        const fwDenied = devCfg?.firewallAction === 'DENY';
+        const isCloudFw = hopId === 'cloud-firewall';
+        const protoPort = `${hopFrame.draft.protocol} :${hopFrame.draft.srcPort} → :${hopFrame.draft.dstPort}`;
+
+        if (fwDenied) {
+          pushStage({
+            id: `hop-${hopId}-fw-drop-${i}`,
+            deviceId: hopId,
+            activeLayer: 'L4',
+            phaseLabel: `${dev.shortLabel} · L4 防火墙策略拦截 [ FIREWALL DROP ]`,
+            title: `${dev.shortLabel}在 L4 阻断连接 (${state.srcIp} → ${state.dstIp} · ${protoPort}) [ DROP ]`,
+            detail: `安全策略生效！点击「${dev.shortLabel}」可见其展开至 L1~L4：硬件状态引擎核验五元组后命中「拦截 (DENY)」规则，当场静默丢弃数据包（可在「接线 → 设备参数配置」切回 ALLOW 放行）！`,
+            whereNow: `${dev.shortLabel} · L4 状态检测与 ACL 规则层 (支持 L1~L4)`,
+            operator: isCloudFw
+              ? '云园区 NGFW 安全策略引擎 (ACL DENY · 丢包拦截)'
+              : '硬件 SPI 防火墙状态检测引擎 (ACL DENY · 阻断)',
+            nextDestination: `已拦截丢弃 [ FIREWALL DROP ] — 数据包无法继续前往「${nextDevName}」`,
+            encapsulationAction: `L4 防火墙拦截 [ ACL DENY · DROP ]`,
+            shells: { l7: true, l4: true, l3: true, l2: hopFrame.draft.hasEthernet },
+            frame: hopFrame,
+            tone: 'rose',
+            dropped: true,
+            dropReason: `${dev.shortLabel} 安全策略设为 DENY，已在 L4 拦截并丢弃该连接。`,
+          });
+          return { ok: false, lastFrame };
+        }
+
+        pushStage({
+          id: `hop-${hopId}-${i}`,
+          deviceId: hopId,
+          activeLayer: 'L4',
+          phaseLabel: isCloudFw
+            ? '硅谷云园区防火墙 · L1~L4 DDoS 清洗与状态检测 (ALLOW)'
+            : `${dev.shortLabel} · L1~L4 五元组状态检测放行 (ALLOW)`,
+          title: isCloudFw
+            ? `云园区防火墙校验美西流量 (${protoPort}) 通过 DDoS 清洗 → 放行 (TTL=${state.ttl})`
+            : `${dev.shortLabel}展开至 L4 核验五元组 (${protoPort}) · 登记状态表放行 (TTL=${state.ttl})`,
+          detail: isCloudFw
+            ? `硅谷云园区边界 NGFW 展开至 L1~L4：在流量进入 CDN 前完成 IP 信誉检查、SYN Flood 清洗与 TCP/443 白名单校验，命中 ALLOW 放行且绝不解密终端 L7 TLS 密文，TTL 保持 ${state.ttl} 不变！`
+            : `硬件状态防火墙串接在链路中（展开为 L1~L4 四层）：深度核验 L3 IP 与 L4 端口/SYN 状态并在 Conntrack 登记合法会话后放行；透明网桥模式不扣减 TTL (${state.ttl})，也绝不拆封 L7 密文！`,
+          whereNow: `${dev.shortLabel} · L4 状态检测层 (支持 L1~L4 · 不拆 L7)`,
+          operator: isCloudFw
+            ? 'Enterprise NGFW 硬件清洗引擎 (L4 SPI · ALLOW)'
+            : 'OPNsense / SPI 五元组状态防火墙引擎 (ALLOW)',
+          nextDestination: `核验通过！原样透传至「${nextDevName}」`,
+          encapsulationAction: `L4 状态检测放行 [ ALLOW ] · TTL 保持 ${state.ttl}`,
+          shells: { l7: true, l4: true, l3: true, l2: hopFrame.draft.hasEthernet },
+          frame: hopFrame,
+          tone: 'amber',
+        });
         continue;
       }
 
@@ -2995,12 +3349,17 @@ export function build3DPacketLifecycle(
     });
 
     const nasExcl = new Set([
+      'wifi-ap',
+      'home-firewall',
       'home-router',
       'fiber-ont',
+      'olt-switch',
       'isp-gateway',
       'jp-ixp',
       'us-ixp',
+      'dc-tor-switch',
       'proxy-server',
+      'cloud-firewall',
       'cdn-edge',
       'public-server',
     ]);
@@ -3039,7 +3398,7 @@ export function build3DPacketLifecycle(
       nextDestination: '已完成局域网投递，准备构造 SMB 文件响应帧原路返回',
       encapsulationAction: '五层解封装交付 [ 抵达内网 NAS ]',
       shells: { l7: true, l4: false, l3: false, l2: false },
-      frame: walk.lastFrame,
+      frame: encodePacketFrame({ ...walk.lastFrame.draft, hasEthernet: false }),
       tone: 'emerald',
     });
 
@@ -3105,20 +3464,28 @@ export function build3DPacketLifecycle(
       deviceId: sourceDeviceId,
       activeLayer: 'L7',
       activeSoftware: 'clash',
-      phaseLabel: `${sourceLabel} · L7 Clash 核心软件${isDirectPolicy ? '直连分流' : '加密重封'}`,
+      phaseLabel: systemProxyActiveForFlow
+        ? `${sourceLabel} · L7 Clash :7890 系统代理${isDirectPolicy ? '直连分流' : '加密重封'}`
+        : `${sourceLabel} · L7 Clash 核心软件${isDirectPolicy ? '直连分流' : '加密重封'}`,
       title: isDirectPolicy
-        ? `Clash 识别「${intervention.domain}」命中 ${ruleMatch.matchedRule} → 防环路直连 ${outboundDstIp}`
+        ? `Clash 识别「${intervention.domain}」命中 ${ruleMatch.matchedRule} → 直连 ${outboundDstIp}`
         : `Clash 命中 ${ruleMatch.matchedRule} → 加密重封发往美国代理 IP ${outboundDstIp}`,
       detail: isDirectPolicy
-        ? 'Clash 核心反查 Fake-IP 映射表还原真实域名，命中 DIRECT 直连规则，绑定物理网卡避免再次回环进 TUN。'
-        : `Clash 核心进程把 ${appDisplayName} 发往「${intervention.domain}」的原始请求裹入 TLS+AEAD 加密隧道，将外层目的 IP 改写为美国节点 ${outboundDstIp}:443，并绑定物理网卡防环路！`,
-      whereNow: `${sourceLabel} · L7 应用层 → Clash 核心软件 (mihomo)`,
-      operator: `Clash 代理核心 (${ruleMatch.matchedRule} + ${isDirectPolicy ? '直连防环路' : 'AEAD 加密'})`,
+        ? systemProxyActiveForFlow
+          ? `Clash 核心在 :7890 端口收到 Chrome 的 CONNECT ${intervention.domain}，命中 DIRECT 直连规则，直接经物理网卡向 ${outboundDstIp} 发起真实连接。`
+          : 'Clash 核心反查 Fake-IP 映射表还原真实域名，命中 DIRECT 直连规则，绑定物理网卡避免再次回环进 TUN。'
+        : systemProxyActiveForFlow
+          ? `Clash 核心在 :7890 混合端口收到 Chrome 发来的 HTTP CONNECT ${intervention.domain}:443（原生拿到明文域名，无需 TUN 也无需 Fake-IP），命中 PROXY 规则后将浏览器 TLS 流量裹入 AEAD 加密隧道，目的改写为美国节点 ${outboundDstIp}:443！`
+          : `Clash 核心进程把 ${appDisplayName} 发往「${intervention.domain}」的原始请求裹入 TLS+AEAD 加密隧道，将外层目的 IP 改写为美国节点 ${outboundDstIp}:443，并绑定物理网卡防环路！`,
+      whereNow: systemProxyActiveForFlow
+        ? `${sourceLabel} · L7 应用层 → Clash 混合端口 (:7890)`
+        : `${sourceLabel} · L7 应用层 → Clash 核心软件 (mihomo)`,
+      operator: `Clash 代理核心 (${ruleMatch.matchedRule} + ${isDirectPolicy ? '直连转发' : 'AEAD 加密'})`,
       nextDestination: isDirectPolicy
-        ? `向下经防环路 Socket 送往本机 L2 物理网卡（直连 ${outboundDstIp}）`
-        : `向下经防环路 Socket 送往本机 L2 物理网卡（发往美国出口 ${outboundDstIp}:443）`,
+        ? `向下经本机 Socket 送往 L2 物理网卡（直连 ${outboundDstIp}）`
+        : `向下经本机 Socket 送往 L2 物理网卡（发往美国出口 ${outboundDstIp}:443）`,
       encapsulationAction: isDirectPolicy
-        ? `命中 DIRECT → 防环路直连 ${outboundDstIp}`
+        ? `命中 DIRECT → 直连 ${outboundDstIp}`
         : `Clash 套 AEAD 密文 · 目的改为 ${outboundDstIp}`,
       shells: { l7: true, l4: true, l3: true, l2: false },
       frame: tunCoreFrame,
@@ -3192,7 +3559,7 @@ export function build3DPacketLifecycle(
     }
     const dnsReplyFrame = encodePacketFrame(
       makeDraft(intervention, {
-        hasEthernet: true,
+        hasEthernet: false,
         srcIp: hopState.srcIp,
         dstIp: '223.5.5.5',
         ttl: hopState.ttl,
@@ -3229,7 +3596,7 @@ export function build3DPacketLifecycle(
       sourceDeviceId,
       'proxy-server',
       allDevices,
-      new Set(['cdn-edge', 'public-server', 'dns-server', 'lan-nas']),
+      new Set(['cloud-firewall', 'cdn-edge', 'public-server', 'dns-server', 'lan-nas']),
       true
     );
     if (!leg1Path) {
@@ -3266,7 +3633,14 @@ export function build3DPacketLifecycle(
       })
     );
 
-    const hasProxyToCdn = hasDirectCable(topology.cables, 'proxy-server', 'cdn-edge');
+    const proxyToCdnPath = findWiredDevicePath(
+      topology.cables,
+      'proxy-server',
+      'cdn-edge',
+      allDevices,
+      new Set(['us-ixp', 'dc-tor-switch', 'jp-ixp', 'isp-gateway', 'public-server', 'dns-server', 'lan-nas'])
+    );
+    const hasProxyToCdn = Boolean(proxyToCdnPath);
     pushStage({
       id: 'us-proxy-l7-relay',
       deviceId: 'proxy-server',
@@ -3277,13 +3651,30 @@ export function build3DPacketLifecycle(
       whereNow: `美国洛杉矶代理节点 (${proxyIp}) · L7 代理服务端`,
       operator: '美国代理服务端 (Trojan/VLESS 解密 + 换美国源 IP)',
       nextDestination: hasProxyToCdn
-        ? `以美国 IP ${proxyIp} 发往「CDN 边缘节点」(${site?.cdnProvider ?? 'Google / Cloudflare Edge'})`
+        ? `以美国 IP ${proxyIp} 经云园区防火墙发往「CDN 边缘节点」(${site?.cdnProvider ?? 'Google / Cloudflare Edge'})`
         : `以美国 IP ${proxyIp} 发往「目标源站服务器」(${originIp}:443)`,
       encapsulationAction: `解密日本隧道 → 换美国源 IP ${proxyIp}`,
       shells: { l7: true, l4: true, l3: true, l2: usOutboundFrame.draft.hasEthernet },
       frame: usOutboundFrame,
       tone: 'violet',
     });
+
+    // Traverse intermediate hops between US Proxy and CDN Edge (e.g., cloud-firewall NGFW!)
+    if (proxyToCdnPath && proxyToCdnPath.length > 2) {
+      const leg2State = {
+        ttl: 64,
+        srcIp: proxyIp,
+        dstIp: originIp,
+        srcMac: '00:50:56:aa:45:77',
+        l7Type: 'TLS_CLIENT_HELLO' as PacketDraft['l7Type'],
+        goingToUsProxy: false,
+        finalTargetLabel: `CDN 边缘节点 (${site?.cdnProvider ?? 'Google / Cloudflare Edge'})`,
+      };
+      const walkCloudFw = traverseWiredHops(proxyToCdnPath.slice(1, -1), leg2State);
+      if (!walkCloudFw.ok) {
+        return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
+      }
+    }
 
     // Stage B: CDN / Anycast Edge PoP (Either X-Cache: HIT termination OR X-Cache: MISS pass-through to Origin!)
     const hitCdnHere = Boolean(site?.usesCdn && site.cacheableByCdn && cdnCacheHit);
@@ -3314,7 +3705,7 @@ export function build3DPacketLifecycle(
           nextDestination: `已命中边缘缓存！直接沿「美国代理 → 跨洋海缆 → 东京主路由 → ${sourceLabel}」返回`,
           encapsulationAction: 'CDN 边缘命中 [ X-Cache: HIT · 无需回源 ]',
           shells: { l7: true, l4: false, l3: false, l2: false },
-          frame: cdnFrame,
+          frame: encodePacketFrame({ ...cdnFrame.draft, hasEthernet: false }),
           tone: 'emerald',
         });
         return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
@@ -3356,7 +3747,7 @@ export function build3DPacketLifecycle(
     // Stage C: Origin Server (Google Gemini / ChatGPT / etc.) receives from US IP and unpacks L1->L7!
     const originArrivalFrame = encodePacketFrame(
       makeDraft(intervention, {
-        hasEthernet: true,
+        hasEthernet: false,
         srcMac: '42:01:0a:8e:fa:01',
         dstMac: '00:1a:11:aa:bb:01',
         srcIp: proxyIp,
@@ -3389,8 +3780,16 @@ export function build3DPacketLifecycle(
   // --- BRANCH 5: DIRECT PUBLIC DELIVERY (Japan Local -> Optional Tokyo CDN Edge HIT/MISS -> Origin Server) ---
   const directTargetIp =
     site?.tokyoEdgeIp ?? site?.originIp ?? outboundDstIp;
-  const directExclude = new Set(['proxy-server', 'us-ixp', 'dns-server', 'lan-nas']);
-  const preferCdnFirst = hasDirectCable(topology.cables, 'jp-ixp', 'cdn-edge');
+  const directExclude = new Set(['proxy-server', 'us-ixp', 'dc-tor-switch', 'dns-server', 'lan-nas']);
+  const preferCdnFirst = Boolean(
+    findWiredDevicePath(
+      topology.cables,
+      'jp-ixp',
+      'cdn-edge',
+      allDevices,
+      new Set(['proxy-server', 'us-ixp', 'dc-tor-switch', 'public-server', 'dns-server', 'lan-nas', 'isp-gateway'])
+    )
+  );
   const directTargetNode = preferCdnFirst ? 'cdn-edge' : 'public-server';
 
   const directPath =
@@ -3448,7 +3847,7 @@ export function build3DPacketLifecycle(
         nextDestination: `已就近命中缓存！极速原路返回「${sourceLabel}」`,
         encapsulationAction: '就近 CDN 命中 [ X-Cache: HIT · 极速返回 ]',
         shells: { l7: true, l4: false, l3: false, l2: false },
-        frame: cdnDirectFrame,
+        frame: encodePacketFrame({ ...cdnDirectFrame.draft, hasEthernet: false }),
         tone: 'emerald',
       });
       return { scenario, stages, verdict, activeLinks: buildLinksFromStages(stages), intervened };
@@ -3498,7 +3897,7 @@ export function build3DPacketLifecycle(
       ? `直连抵达 · 源 IP=${hopState.srcIp} (日本)`
       : '逐层剥离 L2→L3→L4 · 交付 [ L7 核心 ]',
     shells: { l7: true, l4: false, l3: false, l2: false },
-    frame: walkDirect.lastFrame,
+    frame: encodePacketFrame({ ...walkDirect.lastFrame.draft, hasEthernet: false }),
     tone: geoLimited ? 'amber' : 'emerald',
   });
 
@@ -3520,480 +3919,5 @@ function buildLinksFromStages(
   return links;
 }
 
-/**
- * Generates wire-level byte-by-byte provenance for ANY 3D lifecycle stage across all 13 built-in
- * devices AND user-added custom PCs/Switches/Routers: explicitly explains WHO stamped/rewrote
- * each byte range, its hex bytes, whether it was mutated at THIS exact hop, and WHAT PURPOSE it serves!
- */
-export function getByteProvenanceList(
-  stage: LifecycleStage3D,
-  sourceApp: 'antigravity' | 'chrome' = 'antigravity'
-): ByteProvenanceItem[] {
-  const appName = sourceApp === 'antigravity' ? 'Antigravity 软件' : 'Chrome 浏览器';
-  const { frame, id: stageId, deviceId } = stage;
-  const bytes = frame.bytes;
-  const isRouter = deviceId === 'home-router';
-  const isCustomRouter = deviceId.startsWith('custom-router');
-  const isIsp = deviceId === 'isp-gateway';
-  const isJpIxp = deviceId === 'jp-ixp';
-  const isUsIxp = deviceId === 'us-ixp';
-  const isWifiAp = deviceId === 'wifi-ap';
-  const isOnt = deviceId === 'fiber-ont';
-  const isSwitch = deviceId === 'lan-switch' || deviceId.startsWith('custom-switch');
-  const isL2OnlyHop = isSwitch || isWifiAp || isOnt;
-  const isL3TransitHop = isRouter || isCustomRouter || isIsp || isJpIxp || isUsIxp;
-  const isUsProxy = deviceId === 'proxy-server';
-  const isCdnEdge = deviceId === 'cdn-edge';
-  const isGeminiDest = deviceId === 'public-server' && frame.draft.srcIp === '45.77.120.88';
-  const isClashStage = stageId === 'pc-clash-tun-core';
-  const isProxyEncrypted = frame.draft.l7Type === 'PROXY_ENCRYPTED';
-
-  return frame.fields.map((field) => {
-    const slice = bytes.slice(field.byteStart, field.byteStart + field.byteLength);
-    const hexSnippet = slice.map((b) => b.toString(16).padStart(2, '0')).join(' ');
-
-    let stampedBy = 'OS 内核协议栈';
-    let stampBadge = '内核封装';
-    let stampTone: ByteProvenanceItem['stampTone'] = 'sky';
-    let purpose = field.explanation;
-    let changedAtThisHop = false;
-
-    switch (field.id) {
-      case 'l2.dstMac':
-      case 'l2.srcMac':
-      case 'l2.etherType': {
-        if (isRouter) {
-          stampedBy = '东京家庭主路由器 L2 网卡（剥离旧 LAN MAC → 重贴 WAN MAC）';
-          stampBadge = '主路由重贴 L2';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isCustomRouter) {
-          stampedBy = '自定义三层路由器 L2 接口（剥离下级 MAC → 重封下一跳 MAC）';
-          stampBadge = '自定义路由重贴 L2';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isIsp) {
-          stampedBy = '东京 NTT 汇聚网关 (AS4713) L2（替换为东京城域骨干 MAC）';
-          stampBadge = 'NTT 改写 L2';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isJpIxp) {
-          stampedBy = '日本千叶海缆出口 (AS2914) L2（封装跨太平洋海缆干线帧头）';
-          stampBadge = '海缆出口改写 L2';
-          stampTone = 'sky';
-          changedAtThisHop = true;
-        } else if (isUsIxp) {
-          stampedBy = '洛杉矶 Equinix LA1 交换中心 L2（重封指向美国机房的 MAC）';
-          stampBadge = 'LA1 改写 L2';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isUsProxy) {
-          stampedBy = '美国代理节点物理网卡（重构发往 CDN / 目标机房的 L2 帧头）';
-          stampBadge = '美代理重封 L2';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isCdnEdge) {
-          stampedBy = 'CDN 边缘节点网卡（解封入站 L2 或重封回源机房内网 MAC）';
-          stampBadge = 'CDN 边缘 L2';
-          stampTone = 'sky';
-          changedAtThisHop = true;
-        } else if (isWifiAp) {
-          stampedBy = '客厅 Wi-Fi 6 AP（将 802.11ax 无线帧头桥接为 802.3 以太网帧头，保留源/目的 MAC）';
-          stampBadge = 'AP 无线转有线';
-          stampTone = 'teal';
-          changedAtThisHop = true;
-        } else if (isOnt) {
-          stampedBy = 'NTT GE-PON 光猫（二层光电透传，以太网 MAC 字节保持原样不动）';
-          stampBadge = '光猫光电透传';
-          stampTone = 'teal';
-          changedAtThisHop = false;
-        } else if (isSwitch) {
-          stampedBy = '电脑物理网卡加装 · 交换机只读取 Dst MAC 查 CAM 端口表，绝不改写！';
-          stampBadge = '交换机只读不改';
-          stampTone = 'teal';
-          changedAtThisHop = false;
-        } else {
-          stampedBy = '本机物理网卡驱动 (Wi-Fi 6E / Ethernet) + ARP 表';
-          stampBadge = '本机网卡贴 L2';
-          stampTone = 'teal';
-          changedAtThisHop = stageId === 'pc-l2-wifi' || stageId === 'pc-l2-eth';
-        }
-        if (field.id === 'l2.dstMac') {
-          purpose =
-            '决定「当前这一跳」物理链路的直接接收设备 MAC（仅在相邻两台三层节点间有效，每经过一次 L3 路由器都会彻底重写）。';
-        } else if (field.id === 'l2.srcMac') {
-          purpose =
-            '标明当前发出数据帧的物理网卡硬件地址；局域网交换机靠这 6 字节自动学习 MAC-端口映射表。';
-        } else {
-          const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
-          purpose = isV6Frame
-            ? '2 字节协议类型标识（0x86DD = IPv6），告诉接收方网卡：拆掉这 14 字节外壳后应交给 IPv6 引擎处理。'
-            : '2 字节协议类型标识（0x0800 = IPv4），告诉接收方网卡：拆掉这 14 字节外壳后应交给 IPv4 引擎处理。';
-        }
-        break;
-      }
-
-      case 'l3.verIhl': {
-        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
-        if (isV6Frame) {
-          stampedBy = '用户电脑 OS 内核 IPv6 协议栈 (RFC 8200)';
-          stampBadge = 'IPv6 定长 40B 首部';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'ipv6-pc-l3';
-          purpose =
-            '前 4 字节包含 Version=6 (0x6) + 流量类别 + 20 位 Flow Label；IPv6 首部固定为 40 字节，极大简化了路由器硬件解析。';
-          break;
-        }
-        stampedBy = isUsProxy
-          ? '美国代理服务器内核 IPv4 栈（发起新连接重封）'
-          : isClashStage
-            ? 'Clash 出站 Socket 经 OS 内核 IPv4 栈封装'
-            : '用户电脑 OS 内核 IPv4 协议栈';
-        stampBadge = frame.draft.hasEthernet ? 'OS 写 IPv4 头' : 'TUN 裸包起点 0x45';
-        stampTone = 'sky';
-        changedAtThisHop = stageId === 'pc-l3-route' || isClashStage || isUsProxy;
-        purpose = frame.draft.hasEthernet
-          ? '首字节 0x45 表示 IPv4 (4) 且首部固定 20 字节 (5×4B)，解析器据此确定 L4 头部从哪里开始。'
-          : '在 Clash TUN 虚拟网卡中无 L2 帧头，0x45 直接位于第 0 字节！这是区分 TUN 三层裸包与普通以太网帧的铁证。';
-        break;
-      }
-
-      case 'l3.totalLen': {
-        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
-        if (isV6Frame) {
-          stampedBy = 'OS 内核 IPv6 协议栈';
-          stampBadge = 'IPv6 净荷长度';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'ipv6-pc-l3';
-          purpose = '标明 IPv6 40 字节固定首部之后的 L4 + L7 净荷长度（不含 40B 首部自身）。';
-          break;
-        }
-        stampedBy = isUsProxy
-          ? '美国代理节点内核 IPv4 栈'
-          : isClashStage
-            ? 'Clash 核心封装加密载荷后由内核计算'
-            : 'OS 内核 IPv4 协议栈';
-        stampBadge = '内核算包长';
-        stampTone = 'sky';
-        changedAtThisHop = stageId === 'pc-l3-route' || isClashStage || isUsProxy;
-        purpose = '标明整个 IPv4 数据报总字节数（首部 + L4 + L7），供接收端精确截取完整载荷边界。';
-        break;
-      }
-
-      case 'l3.ttl': {
-        if (isRouter) {
-          stampedBy = '东京家庭主路由器 L3 路由芯片（本跳执行 TTL 减 1）';
-          stampBadge = '主路由 TTL-1';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isCustomRouter) {
-          stampedBy = '自定义三层路由器 L3 引擎（本跳额外执行一次 TTL 减 1）';
-          stampBadge = '自定义路由 TTL-1';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isIsp) {
-          stampedBy = '东京 NTT 汇聚网关 (AS4713) L3（本跳执行 TTL 减 1）';
-          stampBadge = 'NTT BNG TTL-1';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isJpIxp) {
-          stampedBy = '千叶国际海缆出口 (AS2914) L3（跨洋前再执行 TTL 减 1）';
-          stampBadge = '千叶海缆 TTL-1';
-          stampTone = 'sky';
-          changedAtThisHop = true;
-        } else if (isUsIxp) {
-          stampedBy = '洛杉矶 Equinix LA1 交换中心 L3（美西落地交接 TTL 减 1）';
-          stampBadge = 'LA1 IXP TTL-1';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isL2OnlyHop) {
-          stampedBy = '纯二层设备 (AP / 交换机 / 光猫) 看不懂 L3，TTL 纹丝不动！';
-          stampBadge = 'L2 设备不改 TTL';
-          stampTone = 'teal';
-          changedAtThisHop = false;
-        } else if (isUsProxy) {
-          stampedBy = '美国代理服务器重建全新出站 IPv4 连接（重置 TTL=64）';
-          stampBadge = '美代理重置 TTL';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isCdnEdge) {
-          stampedBy = 'CDN 边缘节点接收或转发（TTL 减 1 / 终结连接）';
-          stampBadge = 'CDN 边缘 TTL';
-          stampTone = 'sky';
-          changedAtThisHop = true;
-        } else {
-          stampedBy = 'OS 内核 IPv4 协议栈（写入初始跳数上限）';
-          stampBadge = '内核置初始 TTL';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route';
-        }
-        purpose =
-          '路由防环路生命计数器：每经过一台 L3 路由器就减 1（L2 交换机/AP/光猫不减），归零立刻丢包并回发 ICMP Time Exceeded。';
-        break;
-      }
-
-      case 'l3.protocol': {
-        stampedBy = 'OS 内核 IPv4 协议栈';
-        stampBadge = frame.draft.protocol === 'TCP' ? '标识 L4=TCP(0x06)' : '标识 L4=UDP(0x11)';
-        stampTone = 'sky';
-        changedAtThisHop = stageId === 'pc-l3-route';
-        purpose =
-          '1 字节上层协议号（0x06=TCP，0x11=UDP），告诉目标主机拆掉 IPv4 头部后把载荷交给 TCP 还是 UDP 引擎。';
-        break;
-      }
-
-      case 'l3.checksum': {
-        if (!frame.ipv4ChecksumValid) {
-          stampedBy = '你手动破坏了这 2 字节校验和！';
-          stampBadge = '已手动篡改损坏';
-          stampTone = 'rose';
-          changedAtThisHop = true;
-        } else if (isRouter) {
-          stampedBy = '东京家庭主路由器（因修改了 TTL 与 SNAT 源 IP，必须重算 RFC 1071）';
-          stampBadge = '主路由重算校验';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isCustomRouter || isIsp || isJpIxp || isUsIxp) {
-          stampedBy = `${stage.whereNow.split('·')[0].trim()}（因 TTL 减 1，本跳必须重算 RFC 1071）`;
-          stampBadge = 'L3 重算校验';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isUsProxy) {
-          stampedBy = '美国代理节点内核（为新美国 IP 头部计算校验和）';
-          stampBadge = '美代理新算校验';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else {
-          stampedBy = 'OS 内核 IPv4 引擎（按 RFC 1071 对 20B 首部逐词反码求和）';
-          stampBadge = 'RFC 1071 校验';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route' || isClashStage;
-        }
-        purpose =
-          '2 字节硬件级防篡改校验码：只要 IPv4 首部里任意 1 bit（包括 TTL/IP）发生变动都必须重算，否则下一跳直接静默丢包。';
-        break;
-      }
-
-      case 'l3.srcIp': {
-        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.srcIp.includes(':');
-        if (isV6Frame) {
-          stampedBy = `本机全球公网 IPv6 (${frame.draft.srcIp}) · 经家庭路由与运营商全程零 NAT 改写！`;
-          stampBadge = 'IPv6 全球单播 · 零 NAT';
-          stampTone = 'emerald';
-          changedAtThisHop = stageId === 'ipv6-pc-l3';
-          purpose =
-            '16 字节 (128-bit) 全球唯一公网单播地址：家庭设备直接可路由，彻底摆脱 IPv4 双层 NAT/CGNAT 束缚！';
-          break;
-        }
-        if (frame.draft.srcIp.startsWith('100.64.88.')) {
-          stampedBy = `Tailscale 虚拟网卡 tailscale0（WireGuard 组网固定 IP ${frame.draft.srcIp}）`;
-          stampBadge = 'Tailscale 组网 IP';
-          stampTone = 'teal';
-          changedAtThisHop = stageId === 'ts-pc-l3-lpm' || stageId === 'ts-peer-deliver';
-        } else if (frame.draft.srcIp.startsWith('100.64.')) {
-          stampedBy = `家庭主路由第一层 NAT/PAT（已改写为运营商 CGNAT 私有地址 ${frame.draft.srcIp}）`;
-          stampBadge = '一层 PAT → 100.64.x.x';
-          stampTone = 'amber';
-          changedAtThisHop = isRouter;
-        } else if (stageId.includes('cgnat-hop-isp') || stageId === 'frp-out-isp' || stageId === 'ts-isp-cgnat' || stageId === 'ng-out-isp') {
-          stampedBy = `NTT 运营商第二层 CGNAT（已将 100.64 再次转换为共享公网 IP ${frame.draft.srcIp}）`;
-          stampBadge = '二层 CGNAT 改写';
-          stampTone = 'rose';
-          changedAtThisHop = true;
-        } else if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
-          stampedBy = '美国洛杉矶代理/中转节点（公网出口 IP 45.77.120.88）';
-          stampBadge = '公网节点源 IP';
-          stampTone = 'violet';
-          changedAtThisHop = isUsProxy;
-        } else if (isRouter || isIsp || isJpIxp || isUsIxp || isOnt) {
-          stampedBy = `东京家庭主路由器 / 运营商 SNAT/NAT 模块（当前源 IP ${frame.draft.srcIp}）`;
-          stampBadge = isRouter ? '主路由 SNAT 改写' : '携带出口公网 IP';
-          stampTone = 'amber';
-          changedAtThisHop = isRouter;
-        } else if (isCustomRouter) {
-          stampedBy = `自定义三层路由器（当前源 IP ${frame.draft.srcIp}）`;
-          stampBadge = '自定义路由源 IP';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (isClashStage || stageId === 'pc-l2-wifi') {
-          stampedBy = `Clash 防环路出站 Socket（绑定物理网卡 IP ${frame.draft.srcIp}）`;
-          stampBadge = 'Clash 绑定物理 IP';
-          stampTone = 'violet';
-          changedAtThisHop = isClashStage;
-        } else {
-          stampedBy = `OS 内核依据出站网卡填写本机源 IP（当前 ${frame.draft.srcIp}）`;
-          stampBadge = '本机源 IP';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route';
-        }
-        purpose =
-          '4 字节发送方身份标识：决定回程数据包发给谁，也是 CDN / Google Gemini 判断你位于「美国」还是「日本」的关键依据！';
-        break;
-      }
-
-      case 'l3.dstIp': {
-        const isV6Frame = frame.draft.ipVersion === 6 || frame.draft.dstIp.includes(':');
-        if (isV6Frame) {
-          stampedBy = `DNS AAAA 记录解析出的 128 位目标公网 IPv6 (${frame.draft.dstIp})`;
-          stampBadge = 'IPv6 目的地址';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'ipv6-pc-l3';
-          purpose =
-            '16 字节 (128-bit) IPv6 全网路由地址：沿途每台三层 IPv6 路由器按 128 位最长前缀匹配 (LPM) 查表直达目标！';
-          break;
-        }
-        if (
-          stageId === 'frp-in-isp-dnat' ||
-          stageId === 'frp-in-router-dnat' ||
-          stageId === 'ng-in-isp-dnat' ||
-          stageId === 'ng-in-router-dnat'
-        ) {
-          stampedBy =
-            stageId.includes('isp-dnat')
-              ? `运营商 CGNAT 查反向状态表执行 DNAT（目的改为你家路由 WAN ${frame.draft.dstIp}）`
-              : `家庭主路由查 Conntrack 状态表执行 DNAT（目的还原为内网主机 ${frame.draft.dstIp}）`;
-          stampBadge = '反向穿透 DNAT 改写';
-          stampTone = 'amber';
-          changedAtThisHop = true;
-        } else if (frame.draft.dstIp.startsWith('100.64.88.')) {
-          stampedBy = `Tailscale MagicDNS 解析出的远端组网虚拟 IP (${frame.draft.dstIp} · 命中 /10 路由)`;
-          stampBadge = 'Tailscale 目标 IP';
-          stampTone = 'teal';
-          changedAtThisHop = stageId === 'ts-pc-l3-lpm';
-        } else if (isUsProxy || isGeminiDest || (isCdnEdge && frame.draft.srcIp === '45.77.120.88')) {
-          stampedBy = `美国代理节点本地无污染 DNS 解析（填入目标真实 IP ${frame.draft.dstIp}）`;
-          stampBadge = '美代理填目标 IP';
-          stampTone = 'emerald';
-          changedAtThisHop = isUsProxy;
-        } else if (isClashStage || (isProxyEncrypted && !stageId.startsWith('pc-l7') && !stageId.startsWith('frp-'))) {
-          stampedBy = `Clash 核心规则引擎（把 Fake-IP 改写为美国出口节点 ${frame.draft.dstIp}）`;
-          stampBadge = 'Clash 改写为美节点';
-          stampTone = 'violet';
-          changedAtThisHop = isClashStage;
-        } else if (frame.draft.dstIp.startsWith('198.18.')) {
-          stampedBy = 'Clash 内置 Fake-IP DNS（0ms 签发假地址 198.18.0.x 引流进 TUN）';
-          stampBadge = 'Clash Fake-IP';
-          stampTone = 'violet';
-          changedAtThisHop = stageId === 'pc-l3-route';
-        } else {
-          stampedBy = `${appName} 解析目标后由 OS 内核写入目的 IP (${frame.draft.dstIp})`;
-          stampBadge = '目标服务器 IP';
-          stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route';
-        }
-        purpose =
-          '4 字节全网路由导航地址：每一台三层路由器都拿着这 4 字节做 32 位最长前缀匹配 (LPM)，决定下一跳把包送去哪。';
-        break;
-      }
-
-      case 'l4.srcPort':
-      case 'l4.dstPort':
-      case 'l4.seqAck':
-      case 'l4.flags':
-      case 'l4.udpLen': {
-        if (isL3TransitHop || isL2OnlyHop) {
-          stampedBy = '本机/代理 L4 写入 · 中间 AP、交换机、光猫与各级路由器绝不拆封 L4，原样密封透传！';
-          stampBadge = '沿途设备未动 L4';
-          stampTone = 'teal';
-          changedAtThisHop = false;
-        } else if (isUsProxy) {
-          stampedBy = '美国代理服务器内核 TCP 栈（向目标/CDN 建立全新外层 TCP 443 连接）';
-          stampBadge = '美代理新建 TCP';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isCdnEdge) {
-          stampedBy = 'CDN 边缘节点 TCP/TLS 终结与回源连接池';
-          stampBadge = 'CDN 边缘 L4';
-          stampTone = 'sky';
-          changedAtThisHop = true;
-        } else if (isClashStage) {
-          stampedBy = 'Clash 核心代理出站 Socket（新建发往美国节点 :443 的加密隧道 TCP 连接）';
-          stampBadge = 'Clash 外层 TCP';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else {
-          stampedBy = `操作系统内核 ${frame.draft.protocol} 协议栈（为 ${appName} 分配端口会话）`;
-          stampBadge = `OS ${frame.draft.protocol} 栈加装`;
-          stampTone = 'violet';
-          changedAtThisHop = stageId === 'pc-l4-encap';
-        }
-        if (field.id === 'l4.srcPort') {
-          purpose = `2 字节临时源端口：用来区分你电脑上同时运行的 ${appName}、Chrome 等多个软件，让回包精准投递回原进程。`;
-        } else if (field.id === 'l4.dstPort') {
-          purpose =
-            '2 字节服务端口号（443=HTTPS/代理，53=DNS，445=SMB），指定目标服务器上由哪个监听服务进程接收。';
-        } else if (field.id === 'l4.flags') {
-          purpose =
-            '1 字节连接状态控制位（SYN 建连 / ACK 确认 / PSH 立即推送 / FIN 优雅关闭 / RST 强制中断）。';
-        } else {
-          purpose = field.explanation;
-        }
-        break;
-      }
-
-      default: {
-        // L7 Application Payload bytes
-        if (isL3TransitHop || isL2OnlyHop) {
-          stampedBy = isProxyEncrypted
-            ? 'Clash AEAD 密文载荷 · 沿途路由器、NTT、海缆与美西 IXP 均完全看不懂且不拆封！'
-            : `${appName} 业务载荷 · 沿途二/三层设备绝不拆封 L7，原样透传`;
-          stampBadge = isProxyEncrypted ? 'AEAD 密文·沿途盲视' : 'L7 原样密封透传';
-          stampTone = isProxyEncrypted ? 'violet' : 'emerald';
-          changedAtThisHop = false;
-        } else if (isClashStage && isProxyEncrypted) {
-          stampedBy = `Clash 核心代理引擎（把 ${appName} 的原始请求加密打包进 TLS+AEAD 隧道）`;
-          stampBadge = 'Clash 加密隧道载荷';
-          stampTone = 'violet';
-          changedAtThisHop = true;
-        } else if (isUsProxy) {
-          stampedBy = '美国代理服务端（解开日本密文，还原纯正 TLS ClientHello 发往目标/CDN）';
-          stampBadge = '美代理还原 L7 载荷';
-          stampTone = 'emerald';
-          changedAtThisHop = true;
-        } else if (isCdnEdge) {
-          stampedBy =
-            stageId === 'cdn-edge-l7-hit'
-              ? 'CDN 边缘节点直接拆封 L7 并命中本地缓存返回响应 (X-Cache: HIT)'
-              : 'CDN 边缘节点检查缓存未命中 (MISS) / 动态请求，透传回源站';
-          stampBadge = stageId === 'cdn-edge-l7-hit' ? 'CDN 缓存直接命中' : 'CDN 回源透传';
-          stampTone = stageId === 'cdn-edge-l7-hit' ? 'emerald' : 'sky';
-          changedAtThisHop = true;
-        } else if (isGeminiDest) {
-          stampedBy = `${appName} 构造的原始请求，由源站服务器 L7 最终解封读取`;
-          stampBadge = '源站读取 L7';
-          stampTone = 'emerald';
-          changedAtThisHop = true;
-        } else {
-          stampedBy = `${appName} 应用进程直接写入（包含目标域名 SNI / 请求业务数据）`;
-          stampBadge = `${sourceApp === 'antigravity' ? 'Antigravity' : 'Chrome'} 写入 L7`;
-          stampTone = 'emerald';
-          changedAtThisHop = stageId === 'pc-l7-birth';
-        }
-        purpose =
-          field.id === 'l7.domain'
-            ? isProxyEncrypted
-              ? '原本明文暴露的域名已被 Clash 锁入加密载荷，沿途运营商无法嗅探你的访问目标。'
-              : 'TLS SNI 或 DNS 查询中的目标域名（如 gemini.google.com），决定服务器签发哪张 HTTPS 证书与路由到哪个应用。'
-            : field.explanation;
-        break;
-      }
-    }
-
-    return {
-      id: field.id,
-      layer: field.layer,
-      name: field.name,
-      valueDisplay: field.valueDisplay,
-      byteStart: field.byteStart,
-      byteLength: field.byteLength,
-      hexSnippet,
-      stampedBy,
-      stampBadge,
-      stampTone,
-      purpose,
-      changedAtThisHop,
-    };
-  });
-}
 
 

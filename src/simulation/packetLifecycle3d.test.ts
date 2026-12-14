@@ -45,8 +45,15 @@ const CLASH_CFG: ClashConfig = {
   allowLan: false,
 };
 
-test('13-device registry strictly enforces real OSI/TCP-IP layer boundaries', () => {
-  for (const l2Dev of ['wifi-ap', 'lan-switch', 'fiber-ont'] as const) {
+test('18-device registry strictly enforces real OSI/TCP-IP layer boundaries (including L2 switches and L1~L4 firewalls)', () => {
+  for (const l2Dev of [
+    'wifi-ap',
+    'desk-switch',
+    'lan-switch',
+    'fiber-ont',
+    'olt-switch',
+    'dc-tor-switch',
+  ] as const) {
     assert.deepEqual(
       DEVICES_3D[l2Dev].supportedLayers.map((l) => l.layer),
       ['L1', 'L2']
@@ -60,6 +67,15 @@ test('13-device registry strictly enforces real OSI/TCP-IP layer boundaries', ()
       ['L1', 'L2', 'L3']
     );
     assert.equal(DEVICES_3D[l3Dev].maxLayer, 'L3');
+  }
+
+  for (const fwDev of ['home-firewall', 'cloud-firewall'] as const) {
+    assert.deepEqual(
+      DEVICES_3D[fwDev].supportedLayers.map((l) => l.layer),
+      ['L1', 'L2', 'L3', 'L4']
+    );
+    assert.equal(DEVICES_3D[fwDev].maxLayer, 'L4');
+    assert.equal(DEVICES_3D[fwDev].category, 'firewall');
   }
 
   for (const fullHost of [
@@ -77,26 +93,46 @@ test('13-device registry strictly enforces real OSI/TCP-IP layer boundaries', ()
   }
 });
 
-test('Japan (Antigravity + Clash) -> Multi-Hop Tokyo FTTH -> Chiba FASTER -> LA1 -> US Proxy -> CDN -> Gemini', () => {
+test('Default Gemini scenario (Chrome + Clash System Proxy :7890, TUN OFF) -> Multi-Hop Tokyo FTTH -> US Proxy -> Gemini, and TUN ON uses clash-tun', () => {
   const base = SCENARIOS_3D.jp_us_gemini_tun.defaultIntervention;
-  const plan = build3DPacketLifecycle('jp_us_gemini_tun', base, DUAL_CFG, CLASH_CFG);
+  assert.equal(base.sourceApp, 'chrome');
 
-  const devicesVisited = plan.stages.map((s) => s.deviceId);
+  // 1) Default launch: TUN OFF (System Proxy :7890) with Chrome browser
+  const sysProxyCfg: ClashConfig = { ...CLASH_CFG, inboundMode: 'system_proxy' };
+  const sysPlan = build3DPacketLifecycle('jp_us_gemini_tun', base, DUAL_CFG, sysProxyCfg);
+  const sysDevices = sysPlan.stages.map((s) => s.deviceId);
   for (const expectedHop of [
     'pc-host',
     'wifi-ap',
     'lan-switch',
+    'home-firewall',
     'home-router',
     'fiber-ont',
+    'olt-switch',
     'isp-gateway',
     'jp-ixp',
     'us-ixp',
+    'dc-tor-switch',
     'proxy-server',
+    'cloud-firewall',
     'cdn-edge',
     'public-server',
   ]) {
-    assert.ok(devicesVisited.includes(expectedHop), `Expected multi-hop visit to ${expectedHop}`);
+    assert.ok(sysDevices.includes(expectedHop), `Expected multi-hop visit to ${expectedHop}`);
   }
+  assert.equal(sysPlan.stages[0].activeSoftware, 'chrome');
+  assert.equal(sysPlan.stages[0].frame.draft.l7Type, 'HTTP_CONNECT');
+  assert.equal(sysPlan.stages[0].frame.draft.dstPort, 7890);
+  assert.equal(sysPlan.stages[0].frame.draft.dstIp, '127.0.0.1');
+  const sysL3 = sysPlan.stages.find((s) => s.id === 'pc-l3-route')!;
+  assert.equal(sysL3.activeSoftware, 'os-kernel');
+  const sysClash = sysPlan.stages.find((s) => s.id === 'pc-clash-tun-core')!;
+  assert.equal(sysClash.activeSoftware, 'clash');
+  assert.equal(sysClash.frame.draft.dstIp, '45.77.120.88');
+  assert.equal(sysClash.frame.draft.l7Type, 'PROXY_ENCRYPTED');
+
+  // 2) TUN ON mode: uses Clash TUN (utun99) + Fake-IP
+  const plan = build3DPacketLifecycle('jp_us_gemini_tun', base, DUAL_CFG, CLASH_CFG);
 
   // Verify L2 hops preserve TTL while L3 hops decrement TTL by 1
   const apStage = plan.stages.find((s) => s.deviceId === 'wifi-ap')!;
@@ -112,9 +148,9 @@ test('Japan (Antigravity + Clash) -> Multi-Hop Tokyo FTTH -> Chiba FASTER -> LA1
   assert.equal(jpIxpStage.frame.draft.ttl, 61);
   assert.equal(usIxpStage.frame.draft.ttl, 60);
 
-  // Verify Antigravity, Clash TUN, and Clash software processes appear inside pc-host
+  // Verify Chrome, Clash TUN, and Clash software processes appear inside pc-host when TUN is enabled
   const birthStage = plan.stages[0];
-  assert.equal(birthStage.activeSoftware, 'antigravity');
+  assert.equal(birthStage.activeSoftware, 'chrome');
   const tunStage = plan.stages.find((s) => s.id === 'pc-l3-route')!;
   assert.equal(tunStage.activeSoftware, 'clash-tun');
   const clashStage = plan.stages.find((s) => s.id === 'pc-clash-tun-core')!;
@@ -128,9 +164,9 @@ test('Japan (Antigravity + Clash) -> Multi-Hop Tokyo FTTH -> Chiba FASTER -> LA1
   }
 
   // Verify byte-level provenance attribution
-  const birthProv = getByteProvenanceList(birthStage, 'antigravity');
+  const birthProv = getByteProvenanceList(birthStage, 'chrome');
   const l7Birth = birthProv.find((p) => p.layer === 'L7')!;
-  assert.ok(l7Birth.stampedBy.includes('Antigravity'));
+  assert.ok(l7Birth.stampedBy.includes('Chrome'));
   assert.equal(l7Birth.changedAtThisHop, true);
 
   const routerProv = getByteProvenanceList(routerStage, 'antigravity');
@@ -224,9 +260,14 @@ test('Clash REJECT rule drops packet inside PC L7 Clash Core', () => {
   assert.equal(last.activeSoftware, 'clash');
 });
 
-test('LAN NAS scenario flows PC -> L2 Switch (TTL stays 64) -> Home NAS', () => {
+test('LAN NAS scenario flows PC -> Desk Switch -> L2 Core Switch (TTL stays 64) -> Home NAS', () => {
   const base = SCENARIOS_3D.dual_nas_lan.defaultIntervention;
   const plan = build3DPacketLifecycle('dual_nas_lan', base, DUAL_CFG, CLASH_CFG);
+
+  const deskSwitchStage = plan.stages.find((s) => s.deviceId === 'desk-switch')!;
+  assert.ok(deskSwitchStage, 'Wired PC -> NAS traffic must traverse desk-switch');
+  assert.equal(deskSwitchStage.activeLayer, 'L2');
+  assert.equal(deskSwitchStage.frame.draft.ttl, 64);
 
   const switchStage = plan.stages.find((s) => s.deviceId === 'lan-switch')!;
   assert.equal(switchStage.activeLayer, 'L2');
@@ -235,6 +276,76 @@ test('LAN NAS scenario flows PC -> L2 Switch (TTL stays 64) -> Home NAS', () => 
   const nasStage = plan.stages[plan.stages.length - 1];
   assert.equal(nasStage.deviceId, 'lan-nas');
   assert.equal(nasStage.frame.draft.ttl, 64);
+});
+
+test('Stateful Firewalls (home-firewall, cloud-firewall, custom-firewall) inspect L4 without TTL decrement and enforce DENY drops', () => {
+  // 1. Deny on home-firewall -> drops cleanly at home-firewall L4 before reaching home-router
+  const topoHomeDeny = createDefaultTopologyState();
+  topoHomeDeny.deviceConfigs['home-firewall'] = {
+    ...topoHomeDeny.deviceConfigs['home-firewall'],
+    firewallAction: 'DENY',
+  };
+  const homeDropPlan = build3DPacketLifecycle(
+    'jp_us_gemini_tun',
+    SCENARIOS_3D.jp_us_gemini_tun.defaultIntervention,
+    DUAL_CFG,
+    CLASH_CFG,
+    { topology: topoHomeDeny }
+  );
+  const lastHome = homeDropPlan.stages[homeDropPlan.stages.length - 1];
+  assert.equal(lastHome.deviceId, 'home-firewall');
+  assert.equal(lastHome.activeLayer, 'L4');
+  assert.equal(lastHome.dropped, true);
+  assert.equal(lastHome.tone, 'rose');
+  assert.equal(
+    homeDropPlan.stages.some((s) => s.deviceId === 'home-router'),
+    false,
+    'Packet dropped at home-firewall must never reach home-router'
+  );
+
+  // Verify terminal ping/curl also reflects FIREWALL DROP
+  const pingDrop = executePcTerminalCommand('ping gemini.google.com', {
+    sourceDeviceId: 'pc-host',
+    sourceIp: '192.168.1.105',
+    tunEnabled: true,
+    fakeIpEnabled: true,
+    cdnCacheHit: true,
+    clashRules: DEFAULT_PC_CLASH_RULES,
+    topology: topoHomeDeny,
+    allDevices: DEVICES_3D,
+  });
+  assert.ok(pingDrop.lines.some((l) => l.includes('FIREWALL DROP')));
+
+  // 2. Deny on cloud-firewall -> passes proxy-server, drops cleanly at cloud-firewall L4 before cdn-edge
+  const topoCloudDeny = createDefaultTopologyState();
+  topoCloudDeny.deviceConfigs['cloud-firewall'] = {
+    ...topoCloudDeny.deviceConfigs['cloud-firewall'],
+    firewallAction: 'DENY',
+  };
+  const cloudDropPlan = build3DPacketLifecycle(
+    'jp_us_gemini_tun',
+    SCENARIOS_3D.jp_us_gemini_tun.defaultIntervention,
+    DUAL_CFG,
+    CLASH_CFG,
+    { topology: topoCloudDeny }
+  );
+  assert.ok(cloudDropPlan.stages.some((s) => s.deviceId === 'proxy-server'));
+  const lastCloud = cloudDropPlan.stages[cloudDropPlan.stages.length - 1];
+  assert.equal(lastCloud.deviceId, 'cloud-firewall');
+  assert.equal(lastCloud.activeLayer, 'L4');
+  assert.equal(lastCloud.dropped, true);
+  assert.equal(cloudDropPlan.stages.some((s) => s.deviceId === 'cdn-edge'), false);
+
+  // 3. Custom firewall generator creates valid L1~L4 hardware mapped to Tokyo Apartment
+  const { spec: customFw, defaultConfig } = createCustomDeviceSpec('firewall', DEVICES_3D);
+  assert.equal(customFw.category, 'firewall');
+  assert.equal(customFw.maxLayer, 'L4');
+  assert.deepEqual(
+    customFw.supportedLayers.map((l) => l.layer),
+    ['L1', 'L2', 'L3', 'L4']
+  );
+  assert.equal(defaultConfig.firewallAction, 'ALLOW');
+  assert.equal(getDeviceSpaceId(customFw.id), 'tokyo-apartment');
 });
 
 test('Mid-flight intervention: TTL=2 passes Home Router (TTL=1) and drops cleanly at NTT ISP Gateway (TTL=0)', () => {
@@ -289,7 +400,7 @@ test('PC Network CLI commands (ping, traceroute, nslookup, curl, ipconfig, route
 
 test('3D Earth Globe coordinates sit strictly on sphere with non-overlapping devices and elevated Pacific arc', () => {
   const entries = Object.entries(BUILTIN_DEVICE_GEO);
-  assert.equal(entries.length, 13);
+  assert.equal(entries.length, 18);
 
   const positions: Array<[string, [number, number, number]]> = [];
   for (const [id, geo] of entries) {
@@ -321,7 +432,7 @@ test('3D Earth Globe coordinates sit strictly on sphere with non-overlapping dev
   assert.ok(midR > GLOBE_RADIUS + 2.4, `Pacific arc midpoint must float above globe (got ${midR.toFixed(2)})`);
 });
 
-test('Hierarchical Globe Spaces partition all 13 devices cleanly with non-overlapping buildings, interiors, and live inter-building links', () => {
+test('Hierarchical Globe Spaces partition all 18 devices cleanly with non-overlapping buildings, interiors, and live inter-building links', () => {
   assert.equal(GLOBE_SPACE_LIST.length, 6);
 
   // Every built-in device belongs to exactly one room/building

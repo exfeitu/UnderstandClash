@@ -746,7 +746,13 @@ export function PacketLabInspector({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-slate-500">
-                    协议分层封装结构（点击分层筛选字段 · TUN 模式下无 L2 以太网帧头，首字节直接为 0x45）
+                    {currentFrame.draft.hasEthernet
+                      ? '协议分层封装结构（点击分层筛选字段 · 完整 14B 以太网 L2 帧头 + L3 + L4 + L7）'
+                      : currentFrame.draft.srcIp === '127.0.0.1' || currentFrame.draft.dstIp === '127.0.0.1'
+                        ? '协议分层封装结构（点击分层筛选字段 · 本机回环 lo0 内存直交，无 L2 帧头，首字节为 0x45）'
+                        : mode === 'clash' && clashConfig.inboundMode === 'tun'
+                          ? '协议分层封装结构（点击分层筛选字段 · TUN 模式下无 L2 以太网帧头，首字节直接为 0x45）'
+                          : '协议分层封装结构（点击分层筛选字段 · 主机协议栈内尚未封装 L2 MAC 帧头，首字节为 0x45）'}
                   </span>
                   {layerFilter !== 'ALL' && (
                     <button
@@ -974,7 +980,11 @@ export function PacketLabInspector({
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-teal-700">L2 链路层封装</span>
                   <span className="font-mono text-[11px] text-slate-500">
-                    {sandboxDraft.hasEthernet ? '首字节为 Dst MAC (14B)' : '首字节 0x45 (纯 L3 TUN)'}
+                    {sandboxDraft.hasEthernet
+                      ? '首字节为 Dst MAC (14B)'
+                      : sandboxDraft.dstIp === '127.0.0.1' || sandboxDraft.srcIp === '127.0.0.1'
+                        ? '首字节 0x45 (lo0 回环无 L2)'
+                        : '首字节 0x45 (纯 L3 无 L2 帧头)'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">

@@ -368,9 +368,16 @@ export function buildExpandableDeviceRig(
 
   // Shared precision ceramic-white & anodized-aluminum hardware PBR materials
   const shellMetalMat = new THREE.MeshStandardMaterial({
-    color: category === 'host' ? 0xeef3f9 : category === 'switch' ? 0xe5edf7 : 0xf2f6fc,
-    metalness: 0.36,
-    roughness: 0.26,
+    color:
+      category === 'host'
+        ? 0xeef3f9
+        : category === 'switch'
+          ? 0xe5edf7
+          : category === 'firewall'
+            ? 0xdfe6f0
+            : 0xf2f6fc,
+    metalness: category === 'firewall' ? 0.46 : 0.36,
+    roughness: category === 'firewall' ? 0.24 : 0.26,
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({
     color: 0x475569,
@@ -392,7 +399,14 @@ export function buildExpandableDeviceRig(
 
   // Outer wrap wall material — sleek ceramic-white anodized chassis when closed, smoothly turns crystal glass when expanded!
   const outerWallMat = new THREE.MeshStandardMaterial({
-    color: category === 'host' ? 0xf8fafc : category === 'gateway' ? 0xf1f5fb : 0xf4f8fd,
+    color:
+      category === 'host'
+        ? 0xf8fafc
+        : category === 'firewall'
+          ? 0xfdf2f4
+          : category === 'gateway'
+            ? 0xf1f5fb
+            : 0xf4f8fd,
     metalness: 0.24,
     roughness: 0.24,
     transparent: true,
@@ -483,19 +497,59 @@ export function buildExpandableDeviceRig(
     rj45.position.set(width / 2 + 0.06, 0.42, 0.65);
     group.add(rj45);
   } else if (category === 'switch') {
-    // Gigabit Switch: 8 Front RJ45 Ethernet Ports + Active Link LEDs
-    for (let i = 0; i < 8; i++) {
-      const px = -width / 2 + 0.34 + i * 0.26;
-      const port = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.14, 0.06), darkMetalMat);
+    const isOpticalSwitch = spec.id === 'olt-switch' || spec.id === 'dc-tor-switch';
+    const portCount = isOpticalSwitch ? 6 : 8;
+    const step = (width - 0.52) / Math.max(1, portCount - 1);
+    for (let i = 0; i < portCount; i++) {
+      const px = -width / 2 + 0.26 + i * step;
+      const port = new THREE.Mesh(
+        new THREE.BoxGeometry(isOpticalSwitch ? 0.22 : 0.16, isOpticalSwitch ? 0.16 : 0.14, 0.06),
+        isOpticalSwitch ? chromeMat : darkMetalMat
+      );
       port.position.set(px, 0.38, depth / 2 + 0.02);
       detailFrontGroup.add(port);
 
       const led = new THREE.Mesh(
         new THREE.BoxGeometry(0.09, 0.045, 0.04),
-        i < 4 ? accentLedMat : chromeMat
+        i < (isOpticalSwitch ? 5 : 4) ? accentLedMat : chromeMat
       );
-      led.position.set(px, 0.5, depth / 2 + 0.03);
+      led.position.set(px, 0.51, depth / 2 + 0.03);
       detailFrontGroup.add(led);
+    }
+    if (isOpticalSwitch) {
+      const uplnkBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.74, 0.05, 0.04), accentLedMat);
+      uplnkBar.position.set(0, closedHeight - 0.14, depth / 2 + 0.025);
+      detailFrontGroup.add(uplnkBar);
+    }
+  } else if (category === 'firewall') {
+    // Hardware Stateful Firewall (NGFW): Dual crimson SPI scan bars + Trust RJ45 / Untrust SFP+ zone ports + center armor plate
+    const upperScanBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.82, 0.07, 0.06), accentLedMat);
+    upperScanBar.position.set(0, closedHeight * 0.78, depth / 2 + 0.025);
+    detailFrontGroup.add(upperScanBar);
+
+    const lowerScanBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.82, 0.045, 0.05), darkMetalMat);
+    lowerScanBar.position.set(0, closedHeight * 0.64, depth / 2 + 0.02);
+    detailFrontGroup.add(lowerScanBar);
+
+    // Center dark steel emblem housing
+    const centerBadge = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.07), darkMetalMat);
+    centerBadge.position.set(0, 0.42, depth / 2 + 0.03);
+    detailFrontGroup.add(centerBadge);
+    const centerCore = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.04), accentLedMat);
+    centerCore.position.set(0, 0.42, depth / 2 + 0.06);
+    detailFrontGroup.add(centerCore);
+
+    // Left Trust zone RJ45 ports
+    for (const lx of [-0.76, -0.5]) {
+      const port = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.15, 0.06), darkMetalMat);
+      port.position.set(lx, 0.38, depth / 2 + 0.02);
+      detailFrontGroup.add(port);
+    }
+    // Right Untrust zone SFP+ optical cages
+    for (const rx of [0.5, 0.76]) {
+      const cage = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.06), chromeMat);
+      cage.position.set(rx, 0.38, depth / 2 + 0.02);
+      detailFrontGroup.add(cage);
     }
   } else if (category === 'router') {
     // Home Wi-Fi Router: Front status LED strip + 3 Articulated Wi-Fi Antennas at rear
@@ -584,19 +638,59 @@ export function buildExpandableDeviceRig(
     }
   }
 
+  // Firewall 3D sculpted crimson shield crest mounted on the top cover so it lifts seamlessly on expand!
+  if (category === 'firewall') {
+    const shieldBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.1, 0.24), darkMetalMat);
+    shieldBase.position.set(0, 0.18, -0.05);
+    topCap.add(shieldBase);
+
+    const shieldShape = new THREE.Shape();
+    shieldShape.moveTo(0, 0.58);
+    shieldShape.lineTo(0.32, 0.44);
+    shieldShape.lineTo(0.28, 0.06);
+    shieldShape.lineTo(0, -0.18);
+    shieldShape.lineTo(-0.28, 0.06);
+    shieldShape.lineTo(-0.32, 0.44);
+    shieldShape.closePath();
+
+    const shieldGeo = new THREE.ExtrudeGeometry(shieldShape, {
+      depth: 0.09,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.025,
+      bevelSegments: 2,
+    });
+    shieldGeo.center();
+    const shieldMesh = new THREE.Mesh(shieldGeo, accentLedMat);
+    shieldMesh.position.set(0, 0.56, -0.05);
+    topCap.add(shieldMesh);
+
+    // Crisp front-mounted silver lock core cleanly offset in front of the shield face (zero clipping)
+    const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.03), chromeMat);
+    lockBody.position.set(0, 0.52, 0.025);
+    topCap.add(lockBody);
+    const lockShackle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.016, 8, 16, Math.PI), chromeMat);
+    lockShackle.position.set(0, 0.59, 0.025);
+    topCap.add(lockShackle);
+  }
+
   // Crisp Floating Device Nameplate (Shows device name + exact layer count capability!)
   const capBadge =
     spec.category === 'host'
       ? '主板/硬件 · Antigravity / Clash · 5层'
-      : spec.id === 'cdn-edge'
-        ? 'CDN 边缘缓存 · L1~L7'
-        : spec.supportedLayers.length === 2
-          ? '仅 L1~L2 · 2 层'
-          : spec.supportedLayers.length === 3
-            ? '仅 L1~L3 · 3 层'
-            : '完整 L1~L7 · 5 层';
+      : spec.category === 'firewall'
+        ? '状态防火墙 · L1~L4'
+        : spec.id === 'cdn-edge'
+          ? 'CDN 边缘缓存 · L1~L7'
+          : spec.supportedLayers.length === 2
+            ? '仅 L1~L2 · 2 层'
+            : spec.supportedLayers.length === 3
+              ? '仅 L1~L3 · 3 层'
+              : spec.supportedLayers.length === 4
+                ? '仅 L1~L4 · 4 层'
+                : '完整 L1~L7 · 5 层';
   const labelSprite = createLabelSprite(spec.shortLabel, capBadge, accentHex, width > 2.8 ? 3.25 : 2.78);
-  labelSprite.position.set(0, category === 'router' ? 1.55 : 0.96, 0);
+  labelSprite.position.set(0, category === 'router' ? 1.55 : category === 'firewall' ? 1.46 : 0.96, 0);
   topCap.add(labelSprite);
 
   group.add(topCap);
@@ -983,6 +1077,12 @@ export function buildExpandableDeviceRig(
   };
 }
 
+export interface IsoCalloutBadgeItem {
+  shortLabel: string;
+  state: 'active' | 'changed' | 'present' | 'sealed' | 'absent' | 'dropped' | 'tunSkip';
+  accentHex: string;
+}
+
 export interface MatryoshkaPacketRig {
   group: THREE.Group;
   coreL7: THREE.Mesh;
@@ -990,18 +1090,25 @@ export interface MatryoshkaPacketRig {
   shellL3: THREE.Group;
   shellL3Mat: THREE.MeshPhysicalMaterial;
   shellL2: THREE.Group;
+  shellL1: THREE.Group;
   interceptRing: THREE.Mesh;
   calloutSprite: THREE.Sprite;
   hitProxy: THREE.Mesh;
-  updateCallout: (whereNow: string, operator: string, nextDest: string, accentHex: string) => void;
+  updateCallout: (
+    pduHeadline: string,
+    subDetail: string,
+    badges: IsoCalloutBadgeItem[],
+    accentHex: string
+  ) => void;
 }
 
 /**
  * Hero 3D Russian-Doll Packet Capsule:
- *  - Core L7 (Emerald): Application Payload
- *  - Shell L4 (Violet): TCP/UDP Header Jacket
- *  - Shell L3 (Sky / Crimson on Error): IPv4 Header Casing
+ *  - Core L7 (Emerald): Application / Presentation / Session Payload
+ *  - Shell L4 (Violet): TCP/UDP Transport Header Jacket
+ *  - Shell L3 (Sky / Crimson on Error): IPv4/IPv6 Network Header Casing
  *  - Shell L2 (Teal): Ethernet II Metallic Frame (vanishes on Raw L3 TUN!)
+ *  - Shell L1 (Amber Orbit): Physical Bit-Stream Carrier Ring on Wire/Radio/Fiber
  *  - Intercept Ring (Amber): Visible when paused or modified by user
  */
 export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
@@ -1024,7 +1131,7 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     new THREE.MeshPhysicalMaterial({
       color: 0x6366f1,
       emissive: 0x4f46e5,
-      emissiveIntensity: 0.32,
+      emissiveIntensity: 0.34,
       roughness: 0.14,
       metalness: 0.2,
       transparent: true,
@@ -1039,7 +1146,7 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   const shellL3Mat = new THREE.MeshPhysicalMaterial({
     color: 0x0284c7,
     emissive: 0x0066ff,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.34,
     roughness: 0.16,
     metalness: 0.28,
     transparent: true,
@@ -1084,12 +1191,50 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   }
   group.add(shellL2);
 
+  // L1 Physical Layer Bit-Stream Carrier Ring (12 discrete 0/1 modulation pulses orbiting outer frame)
+  const shellL1 = new THREE.Group();
+  const l1RingTrack = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.012, 8, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xd97706,
+      transparent: true,
+      opacity: 0.45,
+    })
+  );
+  l1RingTrack.rotation.x = Math.PI / 2;
+  shellL1.add(l1RingTrack);
+
+  const bitGeoHigh = new THREE.BoxGeometry(0.055, 0.09, 0.032);
+  const bitGeoLow = new THREE.BoxGeometry(0.04, 0.04, 0.032);
+  const bitMatHigh = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.95,
+    roughness: 0.2,
+  });
+  const bitMatLow = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.7,
+    roughness: 0.25,
+  });
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2;
+    const isOne = i % 3 !== 1;
+    const bit = new THREE.Mesh(isOne ? bitGeoHigh : bitGeoLow, isOne ? bitMatHigh : bitMatLow);
+    bit.position.set(Math.cos(angle) * 0.56, 0, Math.sin(angle) * 0.56);
+    bit.rotation.y = -angle;
+    shellL1.add(bit);
+  }
+  shellL1.visible = false;
+  group.add(shellL1);
+
   const interceptRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.62, 0.032, 12, 48),
+    new THREE.TorusGeometry(0.65, 0.026, 12, 48),
     new THREE.MeshStandardMaterial({
       color: 0xd97706,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 0.85,
       roughness: 0.2,
       metalness: 0.7,
     })
@@ -1106,10 +1251,10 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
   hitProxy.layers.enable(1);
   group.add(hitProxy);
 
-  // Live 3D Floating Packet Callout Tag — crisp pearl-white optical HUD card
+  // Compact Live 3D Floating ISO PDU Card (shown inside architectural rooms right above packet)
   const calloutCanvas = document.createElement('canvas');
-  calloutCanvas.width = 640;
-  calloutCanvas.height = 176;
+  calloutCanvas.width = 560;
+  calloutCanvas.height = 136;
   const calloutCtx = calloutCanvas.getContext('2d')!;
   const calloutTex = new THREE.CanvasTexture(calloutCanvas);
   calloutTex.colorSpace = THREE.SRGBColorSpace;
@@ -1122,21 +1267,24 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     toneMapped: false,
   });
   const calloutSprite = new THREE.Sprite(calloutMat);
-  calloutSprite.scale.set(2.55, 2.55 * (176 / 640), 1);
-  calloutSprite.position.set(0, 0.92, 0);
-  calloutSprite.renderOrder = 20;
+  calloutSprite.scale.set(2.35, 2.35 * (136 / 560), 1);
+  calloutSprite.position.set(0, 0.98, 0);
+  calloutSprite.renderOrder = 22;
+  calloutSprite.visible = false;
   group.add(calloutSprite);
 
   let lastCalloutKey = '';
   const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
   const updateCallout = (
-    whereNow: string,
-    operator: string,
-    nextDest: string,
+    pduHeadline: string,
+    subDetail: string,
+    badges: IsoCalloutBadgeItem[],
     accentHex: string
   ) => {
-    const key = `${whereNow}|${operator}|${nextDest}|${accentHex}`;
+    const key = `${pduHeadline}|${subDetail}|${badges
+      .map((b) => `${b.shortLabel}:${b.state}`)
+      .join(',')}|${accentHex}`;
     if (key === lastCalloutKey) return;
     lastCalloutKey = key;
 
@@ -1144,49 +1292,96 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     const h = calloutCanvas.height;
     calloutCtx.clearRect(0, 0, w, h);
 
-    calloutCtx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-    calloutCtx.shadowBlur = 14;
-    calloutCtx.shadowOffsetY = 4;
+    // Crisp pearl-white optical card
+    calloutCtx.shadowColor = 'rgba(15, 23, 42, 0.16)';
+    calloutCtx.shadowBlur = 12;
+    calloutCtx.shadowOffsetY = 3;
     calloutCtx.fillStyle = 'rgba(255, 255, 255, 0.97)';
     calloutCtx.beginPath();
-    calloutCtx.roundRect(8, 8, w - 16, h - 16, 16);
+    calloutCtx.roundRect(8, 8, w - 16, h - 16, 12);
     calloutCtx.fill();
     calloutCtx.shadowColor = 'transparent';
 
-    calloutCtx.strokeStyle = accentHex;
-    calloutCtx.lineWidth = 3.5;
+    calloutCtx.strokeStyle = '#cbd5e1';
+    calloutCtx.lineWidth = 2.5;
     calloutCtx.beginPath();
-    calloutCtx.roundRect(8, 8, w - 16, h - 16, 16);
+    calloutCtx.roundRect(8, 8, w - 16, h - 16, 12);
     calloutCtx.stroke();
 
+    // Thin top accent line
     calloutCtx.fillStyle = accentHex;
     calloutCtx.beginPath();
-    calloutCtx.roundRect(20, 22, 8, h - 44, 4);
+    calloutCtx.roundRect(10, 8, w - 20, 6, [10, 10, 0, 0]);
     calloutCtx.fill();
 
-    // Line 1: Where
-    calloutCtx.fillStyle = '#0284c7';
-    calloutCtx.font = '700 24px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('所在:', 40, 52);
+    // Row 1: Active ISO PDU Headline
     calloutCtx.fillStyle = '#0f172a';
-    calloutCtx.font = '700 24px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(whereNow, 26), 108, 52);
+    calloutCtx.font = '700 23px "Noto Sans SC", sans-serif';
+    calloutCtx.fillText(clip(pduHeadline, 28), 24, 44);
 
-    // Line 2: Operator
-    calloutCtx.fillStyle = '#6366f1';
-    calloutCtx.font = '700 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('操作:', 40, 98);
-    calloutCtx.fillStyle = '#334155';
-    calloutCtx.font = '600 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(operator, 28), 108, 98);
-
-    // Line 3: Next Destination
-    calloutCtx.fillStyle = '#059669';
-    calloutCtx.font = '700 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText('去向:', 40, 144);
+    // Row 2: Live Sub Detail (e.g. byte count or mutation)
     calloutCtx.fillStyle = '#475569';
-    calloutCtx.font = '600 22px "Noto Sans SC", sans-serif';
-    calloutCtx.fillText(clip(nextDest, 28), 108, 144);
+    calloutCtx.font = '600 18px "JetBrains Mono", monospace';
+    calloutCtx.fillText(clip(subDetail, 42), 24, 73);
+
+    // Row 3: 5 Segmented ISO Layer Blocks ([L1] [L2] [L3] [L4] [L5-7])
+    const count = Math.max(1, badges.length);
+    const gap = 8;
+    const totalW = w - 48;
+    const boxW = (totalW - gap * (count - 1)) / count;
+    const boxY = 86;
+    const boxH = 30;
+
+    badges.forEach((b, idx) => {
+      const x = 24 + idx * (boxW + gap);
+      let bg = '#ffffff';
+      let border = '#cbd5e1';
+      let fg = '#334155';
+
+      if (b.state === 'dropped') {
+        bg = '#e11d48';
+        border = '#be123c';
+        fg = '#ffffff';
+      } else if (b.state === 'active') {
+        bg = b.accentHex;
+        border = b.accentHex;
+        fg = '#ffffff';
+      } else if (b.state === 'changed') {
+        bg = '#fef3c7';
+        border = '#d97706';
+        fg = '#92400e';
+      } else if (b.state === 'tunSkip') {
+        bg = '#eef2ff';
+        border = '#6366f1';
+        fg = '#3730a3';
+      } else if (b.state === 'sealed') {
+        bg = '#f1f5f9';
+        border = '#cbd5e1';
+        fg = '#64748b';
+      } else if (b.state === 'absent') {
+        bg = '#f8fafc';
+        border = '#e2e8f0';
+        fg = '#94a3b8';
+      } else {
+        bg = '#f8fafc';
+        border = b.accentHex;
+        fg = '#0f172a';
+      }
+
+      calloutCtx.fillStyle = bg;
+      calloutCtx.strokeStyle = border;
+      calloutCtx.lineWidth = b.state === 'active' || b.state === 'changed' ? 2.5 : 1.5;
+      calloutCtx.beginPath();
+      calloutCtx.roundRect(x, boxY, boxW, boxH, 6);
+      calloutCtx.fill();
+      calloutCtx.stroke();
+
+      calloutCtx.fillStyle = fg;
+      calloutCtx.font = '700 16px "JetBrains Mono", "Noto Sans SC", sans-serif';
+      calloutCtx.textAlign = 'center';
+      calloutCtx.fillText(b.shortLabel, x + boxW / 2, boxY + 21);
+      calloutCtx.textAlign = 'left';
+    });
 
     calloutTex.needsUpdate = true;
   };
@@ -1200,6 +1395,7 @@ export function buildMatryoshkaPacket(): MatryoshkaPacketRig {
     shellL3,
     shellL3Mat,
     shellL2,
+    shellL1,
     interceptRing,
     calloutSprite,
     hitProxy,

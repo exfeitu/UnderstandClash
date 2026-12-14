@@ -155,31 +155,36 @@ export interface SurfaceFrame {
 export const BUILTIN_DEVICE_GEO: Record<BuiltinDevice3DId, GeoCoord> = {
   // Tokyo Home LAN + East Asia Cluster (West side of Pacific)
   'pc-host': { lat: 43, lon: 118 },
+  'desk-switch': { lat: 33, lon: 114 },
   'lan-nas': { lat: 24, lon: 116 },
   'wifi-ap': { lat: 49, lon: 131 },
   'lan-switch': { lat: 34, lon: 129 },
+  'home-firewall': { lat: 51, lon: 145 },
   'home-router': { lat: 38, lon: 141 },
   'fiber-ont': { lat: 25, lon: 142 },
+  'olt-switch': { lat: 25, lon: 155 },
   'isp-gateway': { lat: 37, lon: 153 },
   'dns-server': { lat: 15, lon: 152 },
   'jp-ixp': { lat: 36, lon: 165 },
   // US West Coast Cluster (East side of Pacific across FASTER submarine cable)
   'us-ixp': { lat: 36, lon: -143 },
+  'dc-tor-switch': { lat: 51, lon: -144 },
   'proxy-server': { lat: 49, lon: -129 },
+  'cloud-firewall': { lat: 21, lon: -128 },
   'cdn-edge': { lat: 34, lon: -124 },
   'public-server': { lat: 22, lon: -111 },
 };
 
-/** Reserved open globe slots for dynamically created custom PCs, switches, and routers */
+/** Reserved open globe slots for dynamically created custom PCs, switches, firewalls, and routers */
 export const CUSTOM_GLOBE_SLOTS: GeoCoord[] = [
-  { lat: 54, lon: 146 },
+  { lat: 58, lon: 132 },
   { lat: 14, lon: 126 },
   { lat: 53, lon: 106 },
-  { lat: 23, lon: 160 },
-  { lat: 49, lon: -146 },
-  { lat: 19, lon: -135 },
+  { lat: 23, lon: 164 },
+  { lat: 56, lon: -134 },
+  { lat: 19, lon: -138 },
   { lat: 46, lon: -111 },
-  { lat: 12, lon: -120 },
+  { lat: 12, lon: -118 },
 ];
 
 const DEG2RAD = Math.PI / 180;
