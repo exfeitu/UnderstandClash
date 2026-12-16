@@ -98,6 +98,7 @@ import {
   buildIsoPacketSnapshot,
   type IsoLayerCode,
 } from '../simulation/lifecycle3d/isoLayerView';
+import { buildHopActionStory } from '../simulation/lifecycle3d/hopActionStory';
 import {
   buildKernelCrossingPlan,
   deriveKernelOptionsFrom3D,
@@ -233,6 +234,18 @@ export function PacketLifecycle3D({
   const byteProvenance = useMemo(
     () => getByteProvenanceList(currentStage, intervention.sourceApp),
     [currentStage, intervention.sourceApp]
+  );
+
+  const hopStory = useMemo(
+    () =>
+      buildHopActionStory(
+        currentStage,
+        previousStage,
+        allDevices[currentStage.deviceId],
+        byteProvenance,
+        intervention.sourceApp
+      ),
+    [allDevices, byteProvenance, currentStage, intervention.sourceApp, previousStage]
   );
 
   const isoSnapshot = useMemo(() => {
@@ -374,6 +387,7 @@ export function PacketLifecycle3D({
       manualGlideTRef.current = 1;
     }
     setSelectedIsoLayer(null);
+    setSelectedFieldId(null);
     setStageIndex(nextIdx);
   }, []);
 
@@ -2110,6 +2124,7 @@ export function PacketLifecycle3D({
             {dockTab === 'iso' && (
               <IsoLayerInspectorPanel
                 snapshot={isoSnapshot}
+                hopStory={hopStory}
                 selectedLayer={selectedIsoLayer}
                 onSelectLayer={setSelectedIsoLayer}
                 stageIndex={clampedStageIndex}
@@ -2230,6 +2245,10 @@ export function PacketLifecycle3D({
             {dockTab === 'bytes' && (
               <ByteProvenanceDissectorPanel
                 currentStage={currentStage}
+                hopStory={hopStory}
+                stageIndex={clampedStageIndex}
+                totalStages={plan.stages.length}
+                onStepToStage={stepToStage}
                 byteProvenance={byteProvenance}
                 selectedFieldId={selectedFieldId}
                 onSelectField={setSelectedFieldId}

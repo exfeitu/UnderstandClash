@@ -202,6 +202,33 @@ export function byteToAscii(b: number): string {
   return b >= 0x20 && b <= 0x7e ? String.fromCharCode(b) : '.';
 }
 
+export interface ByteCharToken {
+  label: string;
+  kind: 'printable' | 'space' | 'control' | 'binary';
+  description: string;
+}
+
+export function formatByteAsCharToken(b: number): ByteCharToken {
+  const v = b & 0xff;
+  if (v === 0x20) {
+    return { label: '␣', kind: 'space', description: '空格 (0x20)' };
+  }
+  if (v === 0x0d) {
+    return { label: '\\r', kind: 'control', description: '回车 CR (0x0D)' };
+  }
+  if (v === 0x0a) {
+    return { label: '\\n', kind: 'control', description: '换行 LF (0x0A)' };
+  }
+  if (v === 0x09) {
+    return { label: '\\t', kind: 'control', description: '制表符 TAB (0x09)' };
+  }
+  if (v >= 0x21 && v <= 0x7e) {
+    const ch = String.fromCharCode(v);
+    return { label: ch, kind: 'printable', description: `ASCII '${ch}' (0x${byteToHex(v)})` };
+  }
+  return { label: '·', kind: 'binary', description: `非可见二进制字节 (0x${byteToHex(v)})` };
+}
+
 export function encodeTcpFlagsByte(flags: TcpFlagSet): number {
   let val = 0;
   if (flags.fin) val |= 0x01;

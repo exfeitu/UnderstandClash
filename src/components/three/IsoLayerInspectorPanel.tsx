@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -9,14 +10,17 @@ import {
   Radio,
   ShieldAlert,
 } from 'lucide-react';
+import { formatByteAsCharToken } from '../../simulation/packetEngine';
 import type {
   IsoLayerCode,
   IsoLayerRow,
   IsoPacketSnapshot,
 } from '../../simulation/lifecycle3d/isoLayerView';
+import type { HopActionStory } from '../../simulation/lifecycle3d/hopActionStory';
 
 interface IsoLayerInspectorPanelProps {
   snapshot: IsoPacketSnapshot;
+  hopStory: HopActionStory;
   selectedLayer: IsoLayerCode | null;
   onSelectLayer: (code: IsoLayerCode) => void;
   stageIndex: number;
@@ -48,6 +52,7 @@ function statusBadgeClass(row: IsoLayerRow): string {
 
 export function IsoLayerInspectorPanel({
   snapshot,
+  hopStory,
   selectedLayer,
   onSelectLayer,
   stageIndex,
@@ -55,6 +60,7 @@ export function IsoLayerInspectorPanel({
   onStepToStage,
   onOpenBytesTab,
 }: IsoLayerInspectorPanelProps) {
+  const [byteDisplayMode, setByteDisplayMode] = useState<'dual' | 'hex' | 'ascii'>('dual');
   const effectiveSelected: IsoLayerCode = selectedLayer ?? snapshot.activeIsoCode;
 
   return (
@@ -85,6 +91,25 @@ export function IsoLayerInspectorPanel({
             </div>
             <div className="text-[10px] text-slate-500">{snapshot.totalWireBits} bits</div>
           </div>
+        </div>
+
+        {/* Who acted & What happened at this hop */}
+        <div
+          className={`rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
+            hopStory.category === 'dropped'
+              ? 'border-rose-200 bg-rose-50/80 text-rose-950'
+              : hopStory.isMajorRewrite
+                ? 'border-amber-200 bg-amber-50/75 text-slate-800'
+                : 'border-slate-200 bg-slate-50/90 text-slate-700'
+          }`}
+        >
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-semibold text-slate-900">执行者：{hopStory.actor}</span>
+            <span className="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 border border-slate-200/80">
+              {hopStory.actionBadge}
+            </span>
+          </div>
+          <p>{hopStory.whatHappened}</p>
         </div>
 
         {/* Nested Encapsulation Wire-Frame Visual (Russian Doll Packet Structure) */}
@@ -353,31 +378,91 @@ export function IsoLayerInspectorPanel({
                         </div>
                       )}
 
-                      {/* Hex Byte Preview for L2..L7 */}
+                      {/* Hex / ASCII Byte Preview for L2..L7 */}
                       {row.code !== 'L1' && row.hexBytes.length > 0 && (
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px] text-slate-500">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-500">
                             <span>
                               本层原始字节 (偏移 [{row.byteStart}..{row.byteStart + row.byteLength - 1}])
                             </span>
-                            <button
-                              type="button"
-                              onClick={onOpenBytesTab}
-                              className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline"
-                            >
-                              <Binary className="h-3 w-3" aria-hidden="true" />
-                              <span>完整字节与改包</span>
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <div
+                                role="group"
+                                aria-label="本层字节显示格式"
+                                className="inline-flex items-center rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px]"
+                              >
+                                {(
+                                  [
+                                    { id: 'dual', label: '对照' },
+                                    { id: 'hex', label: 'Hex' },
+                                    { id: 'ascii', label: '字符' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    aria-pressed={byteDisplayMode === opt.id}
+                                    onClick={() => setByteDisplayMode(opt.id)}
+                                    className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                                      byteDisplayMode === opt.id
+                                        ? 'bg-white text-slate-900 shadow-2xs'
+                                        : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={onOpenBytesTab}
+                                className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline"
+                              >
+                                <Binary className="h-3 w-3" aria-hidden="true" />
+                                <span>完整字节与改包</span>
+                              </button>
+                            </div>
                           </div>
                           <div className="flex flex-wrap gap-1 rounded border border-slate-200 bg-white p-1.5 font-mono text-[10px] text-slate-700 tabular-nums">
-                            {row.hexBytes.map((hex, i) => (
-                              <span
-                                key={`${row.code}-hex-${i}`}
-                                className="rounded bg-slate-100 px-1 py-0.5"
-                              >
-                                {hex}
-                              </span>
-                            ))}
+                            {row.hexBytes.map((hex, i) => {
+                              const token = formatByteAsCharToken(parseInt(hex, 16));
+                              const toneCls =
+                                byteDisplayMode !== 'hex'
+                                  ? token.kind === 'binary'
+                                    ? 'text-slate-400'
+                                    : token.kind === 'control'
+                                      ? 'text-amber-700'
+                                      : token.kind === 'space'
+                                        ? 'text-slate-400'
+                                        : 'text-slate-900 font-semibold'
+                                  : '';
+                              return (
+                                <span
+                                  key={`${row.code}-hex-${i}`}
+                                  title={`0x${hex} · ${token.description}`}
+                                  className={`rounded bg-slate-100 text-center ${
+                                    byteDisplayMode === 'dual'
+                                      ? 'inline-flex min-w-[24px] flex-col items-center px-1 py-0.5 leading-tight'
+                                      : `min-w-[22px] px-1 py-0.5 ${toneCls}`
+                                  }`}
+                                >
+                                  {byteDisplayMode === 'hex' ? (
+                                    hex
+                                  ) : byteDisplayMode === 'ascii' ? (
+                                    token.label
+                                  ) : (
+                                    <>
+                                      <span className="text-[8px] font-normal text-slate-500">
+                                        {hex}
+                                      </span>
+                                      <span className={`text-[10px] ${toneCls}`}>
+                                        {token.label}
+                                      </span>
+                                    </>
+                                  )}
+                                </span>
+                              );
+                            })}
                             {row.byteLength > row.hexBytes.length && (
                               <span className="px-1 py-0.5 text-slate-400">
                                 +{row.byteLength - row.hexBytes.length}B

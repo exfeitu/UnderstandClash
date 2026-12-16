@@ -9,6 +9,7 @@ import {
   computePacketDiff,
   encodePacketFrame,
   evaluateMutatedPacket,
+  formatByteAsCharToken,
   verifyIpv4Checksum,
   type PacketDraft,
 } from './packetEngine';
@@ -162,5 +163,35 @@ test('2D Clash System Proxy Chrome origin hop uses 127.0.0.1:7890 HTTP CONNECT i
   assert.equal(frame.draft.dstPort, 7890);
   assert.equal(frame.draft.l7Type, 'HTTP_CONNECT');
   assert.ok(!frame.summary.includes('TUN'), `Loopback summary must not claim TUN: ${frame.summary}`);
+});
+
+test('formatByteAsCharToken formats printable ASCII, space, control chars, and binary bytes accurately', () => {
+  const c = formatByteAsCharToken(0x43);
+  assert.equal(c.label, 'C');
+  assert.equal(c.kind, 'printable');
+
+  const sp = formatByteAsCharToken(0x20);
+  assert.equal(sp.label, '␣');
+  assert.equal(sp.kind, 'space');
+
+  const cr = formatByteAsCharToken(0x0d);
+  assert.equal(cr.label, '\\r');
+  assert.equal(cr.kind, 'control');
+
+  const lf = formatByteAsCharToken(0x0a);
+  assert.equal(lf.label, '\\n');
+  assert.equal(lf.kind, 'control');
+
+  const tab = formatByteAsCharToken(0x09);
+  assert.equal(tab.label, '\\t');
+  assert.equal(tab.kind, 'control');
+
+  const zero = formatByteAsCharToken(0x00);
+  assert.equal(zero.label, '·');
+  assert.equal(zero.kind, 'binary');
+
+  const high = formatByteAsCharToken(0xff);
+  assert.equal(high.label, '·');
+  assert.equal(high.kind, 'binary');
 });
 

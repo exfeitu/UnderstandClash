@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   Cable,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Cpu,
   Globe,
@@ -21,6 +23,7 @@ import {
 import {
   byteToHex,
   encodeTcpFlagsByte,
+  formatByteAsCharToken,
   isValidIpv4,
   type TcpFlagSet,
 } from '../../simulation/packetEngine';
@@ -42,6 +45,7 @@ import {
   type LifecycleStage3D,
   type PacketIntervention,
 } from '../../simulation/packetLifecycle3d';
+import type { HopActionStory } from '../../simulation/lifecycle3d/hopActionStory';
 
 const MEDIUM_LABELS: Record<CableMedium, string> = {
   wifi: 'Wi-Fi 6 无线',
@@ -926,6 +930,10 @@ export function TopologyBuilderPanel({
 
 interface ByteProvenanceDissectorPanelProps {
   currentStage: LifecycleStage3D;
+  hopStory: HopActionStory;
+  stageIndex: number;
+  totalStages: number;
+  onStepToStage: (idx: number) => void;
   byteProvenance: ByteProvenanceItem[];
   selectedFieldId: string | null;
   onSelectField: (id: string) => void;
@@ -938,6 +946,10 @@ interface ByteProvenanceDissectorPanelProps {
 
 export function ByteProvenanceDissectorPanel({
   currentStage,
+  hopStory,
+  stageIndex,
+  totalStages,
+  onStepToStage,
   byteProvenance,
   selectedFieldId,
   onSelectField,
@@ -947,6 +959,7 @@ export function ByteProvenanceDissectorPanel({
   onToggleTcpFlag,
   onResetIntervention,
 }: ByteProvenanceDissectorPanelProps) {
+  const [byteViewMode, setByteViewMode] = useState<'dual' | 'hex' | 'ascii'>('dual');
   const encap = getEncapsulatedByteSlice(currentStage);
   const activeProv =
     byteProvenance.find((p) => p.id === selectedFieldId) ??
@@ -971,6 +984,79 @@ export function ByteProvenanceDissectorPanel({
 
   return (
     <div className="divide-y divide-slate-200">
+      {/* Section 0: Hop-by-Hop Action & Byte-Change Story (Who did what to the packet at THIS hop) */}
+      <div
+        data-testid="hop-action-story-card"
+        className={`space-y-2 p-3.5 ${
+          hopStory.category === 'dropped'
+            ? 'bg-rose-50/70'
+            : hopStory.isMajorRewrite
+              ? 'bg-amber-50/65'
+              : 'bg-slate-50/75'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+              第 {stageIndex + 1}/{totalStages} 跳
+            </span>
+            <span className="truncate">{hopStory.actor}</span>
+          </div>
+          <span
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+              hopStory.category === 'dropped'
+                ? 'border-rose-300 bg-rose-100 text-rose-900'
+                : hopStory.isMajorRewrite
+                  ? 'border-amber-300 bg-amber-100 text-amber-900'
+                  : hopStory.category === 'layer_encap' || hopStory.category === 'origin_create'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            {hopStory.actionBadge}
+          </span>
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-slate-700">{hopStory.whatHappened}</p>
+
+        {hopStory.changes.length > 0 ? (
+          <div className="space-y-1 rounded-md border border-slate-200/90 bg-white/95 p-2">
+            <div className="text-[10px] font-semibold text-slate-500">
+              本跳对比上一跳的具体改动（点击字段可定位下方字节）
+            </div>
+            <div className="space-y-1">
+              {hopStory.changes.map((c) => {
+                const interactive = Boolean(c.fieldId);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={!interactive}
+                    onClick={() => c.fieldId && onSelectField(c.fieldId)}
+                    className={`flex w-full flex-wrap items-center gap-1 rounded px-1.5 py-0.5 text-left font-mono text-[10px] transition-colors ${
+                      interactive
+                        ? 'hover:bg-sky-50 cursor-pointer'
+                        : 'cursor-default'
+                    }`}
+                  >
+                    <span className="font-semibold text-slate-800">{c.label}</span>
+                    <span className="text-slate-400 line-through">{c.before}</span>
+                    <ArrowRight className="h-2.5 w-2.5 shrink-0 text-amber-600" aria-hidden="true" />
+                    <span className="font-semibold text-slate-950">{c.after}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          hopStory.unchangedNote && (
+            <div className="rounded border border-slate-200 bg-white/80 px-2 py-1 text-[10px] text-slate-600">
+              {hopStory.unchangedNote}
+            </div>
+          )
+        )}
+      </div>
+
       {/* Section 1: Wire-Level Clickable Hex Bytes + Selected Field Attribution */}
       <div className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1041,28 +1127,104 @@ export function ByteProvenanceDissectorPanel({
           </div>
         )}
 
-        {/* Hex Bytes Matrix */}
-        <div className="flex flex-wrap gap-1 rounded-md bg-slate-50 p-2 font-mono text-[11px]">
-          {encap.bytes.map((byte, idx) => {
-            const owner = byteOwnerMap.get(idx);
-            const isSelected = owner && activeProv && owner.id === activeProv.id;
-            const colorCls = owner
-              ? LAYER_HEX_CELL[owner.layer]
-              : 'border-slate-200 bg-white text-slate-600';
-            return (
-              <button
-                key={idx}
-                type="button"
-                title={owner ? `[${idx}] ${owner.name} (${owner.stampBadge})` : `Byte ${idx}`}
-                onClick={() => owner && onSelectField(owner.id)}
-                className={`rounded border px-1.5 py-0.5 transition-colors ${colorCls} ${
-                  isSelected ? 'ring-2 ring-slate-900 font-bold' : 'hover:border-slate-400'
-                }`}
-              >
-                {byteToHex(byte)}
-              </button>
-            );
-          })}
+        {/* Byte Display Mode Switcher + Matrix */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="字节显示格式切换"
+              className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100/80 p-0.5 text-[11px]"
+            >
+              {(
+                [
+                  { id: 'dual', label: 'Hex/ASCII 对照' },
+                  { id: 'hex', label: 'Hex' },
+                  { id: 'ascii', label: 'ASCII 字符' },
+                ] as const
+              ).map((opt) => {
+                const active = byteViewMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setByteViewMode(opt.id)}
+                    className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {byteViewMode !== 'hex' && (
+              <span className="font-mono text-[10px] text-slate-500">
+                ␣ 空格 · \r\n 换行 · · 非可见字节
+              </span>
+            )}
+          </div>
+
+          <div
+            data-testid="byte-matrix-grid"
+            className="flex flex-wrap gap-1 rounded-md bg-slate-50 p-2 font-mono text-[11px]"
+          >
+            {encap.bytes.map((byte, idx) => {
+              const owner = byteOwnerMap.get(idx);
+              const isSelected = owner && activeProv && owner.id === activeProv.id;
+              const colorCls = owner
+                ? LAYER_HEX_CELL[owner.layer]
+                : 'border-slate-200 bg-white text-slate-600';
+              const hex = byteToHex(byte);
+              const token = formatByteAsCharToken(byte);
+              const tokenToneCls =
+                token.kind === 'binary'
+                  ? 'opacity-45'
+                  : token.kind === 'control'
+                    ? 'text-amber-700'
+                    : token.kind === 'space'
+                      ? 'text-slate-400'
+                      : '';
+              const titleText = owner
+                ? `[${idx}] 0x${hex} · ${token.description} · ${owner.name} (${owner.stampBadge})`
+                : `[${idx}] 0x${hex} · ${token.description}`;
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  title={titleText}
+                  onClick={() => owner && onSelectField(owner.id)}
+                  className={`rounded border transition-colors ${colorCls} ${
+                    byteViewMode === 'dual'
+                      ? 'flex min-w-[28px] flex-col items-center px-1 py-0.5 leading-tight'
+                      : 'min-w-[28px] px-1.5 py-0.5 text-center'
+                  } ${
+                    isSelected ? 'ring-2 ring-slate-900 font-bold' : 'hover:border-slate-400'
+                  }`}
+                >
+                  {byteViewMode === 'hex' ? (
+                    hex
+                  ) : byteViewMode === 'ascii' ? (
+                    <span className={tokenToneCls}>{token.label}</span>
+                  ) : (
+                    <>
+                      <span className="text-[9px] font-normal opacity-65">{hex}</span>
+                      <span className={`text-[11px] font-semibold ${tokenToneCls}`}>
+                        {token.label}
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {byteViewMode !== 'hex' && hopStory.asciiTip && (
+            <p className="text-[10px] leading-relaxed text-slate-500">{hopStory.asciiTip}</p>
+          )}
         </div>
 
         {/* Active Byte Attribution Spotlight */}
@@ -1283,6 +1445,31 @@ export function ByteProvenanceDissectorPanel({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Section 3: Quick Hop Stepper so users can watch bytes & diffs evolve hop-by-hop */}
+      <div className="flex items-center justify-between gap-2 bg-slate-50/70 p-3">
+        <button
+          type="button"
+          disabled={stageIndex <= 0}
+          onClick={() => onStepToStage(Math.max(0, stageIndex - 1))}
+          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>上一跳</span>
+        </button>
+        <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+          Hop {stageIndex + 1} / {totalStages}
+        </span>
+        <button
+          type="button"
+          disabled={stageIndex >= totalStages - 1}
+          onClick={() => onStepToStage(Math.min(totalStages - 1, stageIndex + 1))}
+          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <span>下一跳</span>
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
     </div>
   );

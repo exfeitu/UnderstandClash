@@ -11,6 +11,7 @@ import {
 import { createDefaultTopologyState } from './networkSandbox';
 import type { ClashConfig, DualNicConfig } from './types';
 import { buildIsoPacketSnapshot } from './lifecycle3d/isoLayerView';
+import { buildHopActionStory } from './lifecycle3d/hopActionStory';
 
 const DUAL_CFG: DualNicConfig = {
   wifiEnabled: true,
@@ -432,6 +433,96 @@ test('Non-Clash scenarios (Tailscale, FRP, ngrok, Dual-NIC, DNS, CGNAT) never le
         const isV6 = s.frame.draft.ipVersion === 6 || s.frame.draft.srcIp.includes(':');
         assert.equal(typeof srcField.byteStart, 'number', `${id} ${s.id} L3 srcIp must have numeric byteStart`);
         assert.equal(srcField.byteLength, isV6 ? 16 : 4);
+      }
+    }
+  }
+});
+
+test('buildHopActionStory produces clear actor, action, and diffs for every hop across all 11 scenarios', () => {
+  // 1. Default Gemini System Proxy: verify Hop 1 -> Hop 2 -> Hop 3 -> Hop 4 (major rewrite) -> proxy-relay -> final decap
+  const sysPlan = build3DPacketLifecycle(
+    'jp_us_gemini_tun',
+    SCENARIOS_3D.jp_us_gemini_tun.defaultIntervention,
+    DUAL_CFG,
+    { ...CLASH_CFG, inboundMode: 'system_proxy' },
+    { topology: createDefaultTopologyState(), tunEnabled: false }
+  );
+
+  const stories = sysPlan.stages.map((s, i) =>
+    buildHopActionStory(
+      s,
+      i > 0 ? sysPlan.stages[i - 1] : null,
+      DEV_MAP[s.deviceId],
+      getByteProvenanceList(s, 'chrome'),
+      'chrome'
+    )
+  );
+
+  // Hop 1: Chrome origin create
+  assert.equal(stories[0].category, 'origin_create');
+  assert.ok(stories[0].actor.includes('Chrome'));
+
+  // Hop 2: OS TCP stack adds 20B L4
+  assert.equal(stories[1].category, 'layer_encap');
+  assert.ok(stories[1].changes.some((c) => c.id === 'l4-added'));
+  assert.ok(stories[1].asciiTip && stories[1].asciiTip.includes('·'));
+
+  // Hop 3: OS loopback adds 20B L3 IPv4 (127.0.0.1)
+  assert.equal(stories[2].category, 'layer_encap');
+  assert.ok(stories[2].actor.includes('lo0'));
+  assert.ok(stories[2].changes.some((c) => c.id === 'l3-added'));
+
+  // Hop 4 (pc-clash-tun-core): Major rebuild explaining 107B -> 87B, IP/port/AEAD rewrite
+  assert.equal(stories[3].category, 'proxy_rebuild');
+  assert.equal(stories[3].isMajorRewrite, true);
+  assert.ok(stories[3].whatHappened.includes('AEAD'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'total-len'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'l3-src-ip'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'l3-dst-ip'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'l4-dst-port'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'l7-payload'));
+
+  // Final hop: Pure L7 decapsulation delivery
+  const finalStory = stories[stories.length - 1];
+  assert.equal(finalStory.category, 'decap_deliver');
+  assert.equal(finalStory.isMajorRewrite, true);
+
+  // 2. Every hop across all 11 scenarios has non-empty actor/badge/whatHappened and zero Clash leaks in non-Clash scenarios
+  const nonClashScenarios = new Set([
+    'tailscale_mesh_p2p',
+    'nat_traversal_frp',
+    'ngrok_reverse_tunnel',
+    'dual_nas_lan',
+    'dual_baidu_wifi',
+    'dns_query_flow',
+    'nat_cgnat_pat',
+    'ipv6_direct_global',
+  ]);
+  for (const spec of Object.values(SCENARIOS_3D)) {
+    const plan = build3DPacketLifecycle(
+      spec.id,
+      spec.defaultIntervention,
+      DUAL_CFG,
+      CLASH_CFG,
+      { topology: createDefaultTopologyState(), tunEnabled: false }
+    );
+    for (let i = 0; i < plan.stages.length; i++) {
+      const s = plan.stages[i];
+      const story = buildHopActionStory(
+        s,
+        i > 0 ? plan.stages[i - 1] : null,
+        DEV_MAP[s.deviceId],
+        getByteProvenanceList(s, spec.defaultIntervention.sourceApp),
+        spec.defaultIntervention.sourceApp
+      );
+      assert.ok(story.actor.length > 0, `${spec.id} hop ${i + 1} missing actor`);
+      assert.ok(story.actionBadge.length > 0, `${spec.id} hop ${i + 1} missing actionBadge`);
+      assert.ok(story.whatHappened.length > 10, `${spec.id} hop ${i + 1} missing whatHappened`);
+      if (nonClashScenarios.has(spec.id)) {
+        assert.ok(
+          !story.actor.includes('Clash') && !story.whatHappened.includes('Clash'),
+          `${spec.id} hop ${i + 1} (${s.id}) leaked Clash in hopStory: ${story.actor} / ${story.whatHappened}`
+        );
       }
     }
   }
