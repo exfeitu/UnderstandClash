@@ -17,9 +17,12 @@ import type {
   IsoPacketSnapshot,
 } from '../../simulation/lifecycle3d/isoLayerView';
 import type { HopActionStory } from '../../simulation/lifecycle3d/hopActionStory';
+import type { LifecycleStage3D } from '../../simulation/lifecycle3d/types';
+import { HostRelayFlowDiagram } from './HostRelayFlowDiagram';
 
 interface IsoLayerInspectorPanelProps {
   snapshot: IsoPacketSnapshot;
+  allStages?: LifecycleStage3D[];
   hopStory: HopActionStory;
   selectedLayer: IsoLayerCode | null;
   onSelectLayer: (code: IsoLayerCode) => void;
@@ -29,29 +32,28 @@ interface IsoLayerInspectorPanelProps {
   onOpenBytesTab: () => void;
 }
 
-function statusBadgeClass(row: IsoLayerRow): string {
+function statusTextClass(row: IsoLayerRow): string {
   switch (row.status) {
     case 'dropped':
-      return 'bg-rose-600 text-white';
+      return 'text-rose-700 font-semibold';
     case 'modified':
-      return 'bg-amber-100 text-amber-900 border border-amber-300';
+      return 'text-amber-700 font-semibold';
     case 'encapsulating':
-      return 'bg-emerald-100 text-emerald-900 border border-emerald-300';
+      return 'text-emerald-700 font-semibold';
     case 'decapsulating':
-      return 'bg-sky-100 text-sky-900 border border-sky-300';
+      return 'text-sky-700 font-semibold';
     case 'inspected':
-      return 'bg-slate-100 text-slate-800 border border-slate-200';
+      return 'text-slate-700 font-medium';
     case 'sealed':
-      return 'bg-slate-100 text-slate-600 border border-slate-200';
+      return 'text-slate-400 font-medium';
     case 'absent':
-      return row.isTunRawL3Skip
-        ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
-        : 'bg-slate-50 text-slate-400 border border-slate-200';
+      return row.isTunRawL3Skip ? 'text-indigo-600 font-medium' : 'text-slate-400';
   }
 }
 
 export function IsoLayerInspectorPanel({
   snapshot,
+  allStages = [],
   hopStory,
   selectedLayer,
   onSelectLayer,
@@ -62,135 +64,74 @@ export function IsoLayerInspectorPanel({
 }: IsoLayerInspectorPanelProps) {
   const [byteDisplayMode, setByteDisplayMode] = useState<'dual' | 'hex' | 'ascii'>('dual');
   const effectiveSelected: IsoLayerCode = selectedLayer ?? snapshot.activeIsoCode;
+  const currentStage = allStages[stageIndex];
 
   return (
-    <div data-testid="iso-layer-inspector" className="divide-y divide-slate-200">
-      {/* Section 1: Current Hop Summary & Encapsulation Direction */}
-      <div className="space-y-2.5 p-3.5">
+    <div data-testid="iso-layer-inspector" className="divide-y divide-slate-100">
+      {/* Section 1: Calm Hop Summary + Story + Host Relay Path */}
+      <div className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
               {snapshot.flowDirection === 'encapsulate' && (
-                <ArrowDown className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                <ArrowDown className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
               )}
               {snapshot.flowDirection === 'decapsulate' && (
-                <ArrowUp className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                <ArrowUp className="h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />
               )}
               {snapshot.flowDirection === 'dropped' && (
-                <ShieldAlert className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" aria-hidden="true" />
               )}
-              <span>
+              <span className="truncate">
                 第 {stageIndex + 1}/{totalStages} 跳 · {snapshot.deviceName}
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-600">{snapshot.flowDirectionLabel}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {hopStory.actor} · {hopStory.actionBadge}
+            </p>
           </div>
           <div className="shrink-0 text-right font-mono tabular-nums">
-            <div className="text-xs font-semibold text-slate-900">
-              {snapshot.totalWireBytes} Bytes
-            </div>
-            <div className="text-[10px] text-slate-500">{snapshot.totalWireBits} bits</div>
+            <div className="text-xs font-semibold text-slate-900">{snapshot.totalWireBytes} B</div>
+            <div className="text-[10px] text-slate-400">{snapshot.totalWireBits} bits</div>
           </div>
         </div>
 
-        {/* Who acted & What happened at this hop */}
-        <div
-          className={`rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
+        {/* Clean unboxed narrative explaining what happened at this hop */}
+        <p
+          className={`rounded-lg px-3 py-2 text-xs leading-relaxed ${
             hopStory.category === 'dropped'
-              ? 'border-rose-200 bg-rose-50/80 text-rose-950'
+              ? 'bg-rose-50/90 text-rose-950'
               : hopStory.isMajorRewrite
-                ? 'border-amber-200 bg-amber-50/75 text-slate-800'
-                : 'border-slate-200 bg-slate-50/90 text-slate-700'
+                ? 'bg-amber-50/70 text-slate-800'
+                : 'bg-slate-50 text-slate-700'
           }`}
         >
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-            <span className="font-semibold text-slate-900">执行者：{hopStory.actor}</span>
-            <span className="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 border border-slate-200/80">
-              {hopStory.actionBadge}
-            </span>
-          </div>
-          <p>{hopStory.whatHappened}</p>
-        </div>
+          {hopStory.whatHappened}
+        </p>
 
-        {/* Nested Encapsulation Wire-Frame Visual (Russian Doll Packet Structure) */}
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
-          <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-500">
-            <span className="font-semibold text-slate-700">数据包套娃封装结构（外层 → 内层）</span>
-            <span className="font-mono tabular-nums">
-              {snapshot.isTunRawL3
-                ? 'TUN 纯 L3 (首字节 0x45)'
-                : snapshot.hasEthernet
-                  ? '完整以太网帧'
-                  : snapshot.flowDirection === 'decapsulate' && snapshot.stageIndex > 0
-                    ? '已逐层拆封送达'
-                    : '主机构造中'}
-            </span>
-          </div>
-          <div className="flex items-stretch gap-1 overflow-x-auto">
-            {snapshot.wireSegments.map((seg) => {
-              const isSelected = effectiveSelected === seg.targetIsoCode;
-              return (
-                <button
-                  key={seg.id}
-                  type="button"
-                  onClick={() => onSelectLayer(seg.targetIsoCode)}
-                  className={`relative flex min-w-[60px] flex-1 flex-col justify-between rounded border px-1.5 py-1.5 text-left transition-colors ${
-                    seg.isDropped
-                      ? 'border-rose-400 bg-rose-50 text-rose-950'
-                      : seg.isActive
-                        ? 'border-sky-500 bg-sky-50 text-slate-950'
-                        : seg.isChanged
-                          ? 'border-amber-400 bg-amber-50 text-slate-950'
-                          : seg.isTunSkip
-                            ? 'border-dashed border-indigo-300 bg-indigo-50/70 text-indigo-900'
-                            : !seg.present
-                              ? 'border-dashed border-slate-200 bg-white/60 text-slate-400'
-                              : seg.isSealed
-                                ? 'border-slate-200 bg-slate-100 text-slate-600'
-                                : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                  } ${isSelected ? 'ring-2 ring-slate-900' : ''}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 top-0 h-[2px]"
-                    style={{
-                      backgroundColor: seg.isDropped
-                        ? '#e11d48'
-                        : !seg.present && !seg.isTunSkip
-                          ? '#cbd5e1'
-                          : seg.accentHex,
-                    }}
-                  />
-                  <div className="flex items-center justify-between gap-0.5 pt-0.5 font-mono text-[10px] font-bold">
-                    <span className="truncate">{seg.shortLabel}</span>
-                    {seg.isSealed && <Lock className="h-2.5 w-2.5 shrink-0 text-slate-400" />}
-                  </div>
-                  <div className="truncate font-mono text-[10px] tabular-nums opacity-85">
-                    {seg.headline}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {allStages.length > 0 && currentStage?.connectionLeg !== undefined && (
+          <HostRelayFlowDiagram
+            stages={allStages}
+            currentStageIndex={stageIndex}
+            onStepToStage={onStepToStage}
+          />
+        )}
 
-        {/* Live Field Diffs vs Previous Hop */}
+        {/* Quiet inline field diffs vs previous hop */}
         {snapshot.diffsFromPrev.length > 0 && (
-          <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5">
-            <div className="mb-1.5 text-[11px] font-semibold text-amber-950">
-              本跳字段变化（对比上一跳）
-            </div>
-            <div className="space-y-1">
+          <div className="space-y-1 pt-0.5">
+            <div className="text-[11px] font-medium text-slate-500">对比上一跳改动</div>
+            <div className="space-y-0.5">
               {snapshot.diffsFromPrev.map((d, i) => (
                 <div
                   key={`${d.layer}-${d.fieldLabel}-${i}`}
                   className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums"
                 >
-                  <span className="font-semibold text-amber-800">
+                  <span className="font-semibold text-slate-700">
                     {d.layer} {d.fieldLabel}
                   </span>
-                  <span className="text-slate-500 line-through">{d.before}</span>
-                  <ArrowRight className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                  <span className="text-slate-400 line-through">{d.before}</span>
+                  <ArrowRight className="h-3 w-3 shrink-0 text-amber-600" aria-hidden="true" />
                   <span className="font-semibold text-slate-950">{d.after}</span>
                 </div>
               ))}
@@ -199,19 +140,16 @@ export function IsoLayerInspectorPanel({
         )}
       </div>
 
-      {/* Section 2: Complete ISO/OSI 7-Layer Vertical Stack (L7 -> L1) */}
-      <div className="space-y-2 p-3.5">
+      {/* Section 2: Clean ISO/OSI 7-Layer Stack (L7 -> L1) */}
+      <div className="space-y-2.5 p-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-slate-900">ISO/OSI 七层协议栈实时视图</h3>
-          <span className="font-mono text-[10px] text-slate-500">
-            点击任意层查看字段与字节
-          </span>
+          <h3 className="text-xs font-semibold text-slate-900">ISO/OSI 七层协议栈</h3>
+          <span className="text-[11px] text-slate-400">点击任意层展开详情</span>
         </div>
 
         <div className="space-y-1.5">
           {snapshot.layers.map((row) => {
             const isSelected = effectiveSelected === row.code;
-            // Draw unmistakable Device Capability Boundary right ABOVE the device's max layer (when max < L7)
             const showBoundaryAboveThisRow =
               snapshot.deviceMaxIsoRank < 7 && row.number === snapshot.deviceMaxIsoRank;
 
@@ -220,50 +158,44 @@ export function IsoLayerInspectorPanel({
                 {showBoundaryAboveThisRow && (
                   <div
                     data-testid="iso-device-boundary"
-                    className="my-2 flex items-center gap-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                    className="my-2 flex items-center gap-2 text-[10px] font-medium text-amber-800"
                   >
-                    <span className="h-px flex-1 border-t border-dashed border-amber-400" />
-                    <span className="shrink-0 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-amber-900">
-                      ▲ L{snapshot.deviceMaxIsoRank + 1}~L7 {snapshot.deviceName} 绝不拆封（原样密封） · ▼ L1~L{snapshot.deviceMaxIsoRank} 拆封处理
+                    <span className="h-px flex-1 border-t border-dashed border-amber-300" />
+                    <span className="shrink-0">
+                      L{snapshot.deviceMaxIsoRank + 1}~L7 密封透传 · L1~L{snapshot.deviceMaxIsoRank} 拆封处理
                     </span>
-                    <span className="h-px flex-1 border-t border-dashed border-amber-400" />
+                    <span className="h-px flex-1 border-t border-dashed border-amber-300" />
                   </div>
                 )}
 
                 <div
                   data-testid={`iso-layer-row-${row.code}`}
-                  className={`overflow-hidden rounded-md border transition-colors ${
+                  className={`overflow-hidden rounded-lg border transition-colors ${
                     row.status === 'dropped'
-                      ? 'border-rose-400 bg-rose-50/80'
+                      ? 'border-rose-300 bg-rose-50/60'
                       : isSelected
-                        ? 'border-slate-900 bg-white shadow-xs'
+                        ? 'border-slate-300 bg-white shadow-2xs'
                         : row.isActiveNow
-                          ? 'border-sky-400 bg-sky-50/60'
-                          : row.status === 'sealed'
-                            ? 'border-slate-200 bg-slate-50/75'
-                            : row.isTunRawL3Skip
-                              ? 'border-dashed border-indigo-300 bg-indigo-50/40'
-                              : !row.present
-                                ? 'border-dashed border-slate-200 bg-slate-50/40'
-                                : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-sky-200 bg-sky-50/40'
+                          : !row.present && !row.isTunRawL3Skip
+                            ? 'border-slate-100 bg-slate-50/40'
+                            : 'border-slate-200/70 bg-white hover:border-slate-300'
                   }`}
                 >
-                  {/* Row Summary Header (Clickable to expand/select) */}
                   <button
                     type="button"
                     onClick={() => onSelectLayer(row.code)}
-                    className="flex w-full items-start justify-between gap-2 px-2.5 py-2 text-left"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left"
                   >
-                    <div className="flex min-w-0 items-start gap-2">
-                      {/* Layer Index Square */}
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <div
-                        className="mt-0.5 flex h-6 w-7 shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold text-white"
+                        className="flex h-6 w-7 shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold text-white"
                         style={{
                           backgroundColor:
                             row.status === 'dropped'
                               ? '#e11d48'
                               : !row.present && !row.isTunRawL3Skip
-                                ? '#94a3b8'
+                                ? '#cbd5e1'
                                 : row.accentHex,
                         }}
                       >
@@ -271,26 +203,27 @@ export function IsoLayerInspectorPanel({
                       </div>
 
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <span className="text-xs font-semibold text-slate-900">
+                        <div className="flex items-baseline gap-1.5">
+                          <span
+                            className={`text-xs font-semibold ${
+                              !row.present && !row.isTunRawL3Skip ? 'text-slate-400' : 'text-slate-900'
+                            }`}
+                          >
                             {row.nameZh}
                           </span>
-                          <span className="font-mono text-[10px] text-slate-500">
-                            {row.pduName} ({row.pduEn})
-                          </span>
                           {row.present && row.byteLength > 0 && row.code !== 'L1' && (
-                            <span className="font-mono text-[10px] text-slate-500 tabular-nums">
-                              · {row.byteLength}B
+                            <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                              {row.byteLength}B
                             </span>
                           )}
                         </div>
                         <div
-                          className={`mt-0.5 truncate font-mono text-[11px] tabular-nums ${
+                          className={`truncate font-mono text-[11px] tabular-nums ${
                             row.status === 'sealed'
-                              ? 'text-slate-500'
+                              ? 'text-slate-400'
                               : !row.present && !row.isTunRawL3Skip
                                 ? 'text-slate-400'
-                                : 'text-slate-700'
+                                : 'text-slate-600'
                           }`}
                         >
                           {row.summary}
@@ -298,14 +231,13 @@ export function IsoLayerInspectorPanel({
                       </div>
                     </div>
 
-                    {/* Explicit Status Tag (never hue-only) */}
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusBadgeClass(
+                      className={`inline-flex shrink-0 items-center gap-1 text-[11px] ${statusTextClass(
                         row
                       )}`}
                     >
                       {row.status === 'sealed' && (
-                        <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                        <Lock className="h-3 w-3" aria-hidden="true" />
                       )}
                       <span>{row.statusLabel}</span>
                     </span>
@@ -313,7 +245,7 @@ export function IsoLayerInspectorPanel({
 
                   {/* Expanded Layer Anatomy: Live Fields, Diffs, L1 Bits, and Hex Slice */}
                   {isSelected && (
-                    <div className="space-y-2 border-t border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-[11px]">
+                    <div className="space-y-2.5 border-t border-slate-100 bg-slate-50/60 px-3 py-2.5 text-[11px]">
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500">
                         <span>
                           ISO {row.code} {row.nameEn} · 对应 TCP/IP {row.tcpIpLayer}

@@ -356,8 +356,17 @@ function inferFlowDirection(
   if (stage.dropped) return 'dropped';
   if (device.category === 'host') {
     if (!prevStage) return 'encapsulate';
-    // Clash core on PC receives local traffic and immediately re-encapsulates a new outbound socket awaiting L2 NIC
-    if (stage.id === 'pc-clash-tun-core') return 'encapsulate';
+    if (stage.id === 'pc-clash-inbound-l4' || stage.id === 'pc-clash-inbound-l7') {
+      return 'decapsulate';
+    }
+    // Clash core on PC opens Connection 2 and re-encapsulates downward (L7 -> L4 -> L3 -> L2)
+    if (
+      stage.id === 'pc-clash-tun-core' ||
+      stage.id === 'pc-clash-out-l4' ||
+      stage.id === 'pc-clash-out-l3'
+    ) {
+      return 'encapsulate';
+    }
     const prevLayerRank = LAYER_RANK_MAP[prevStage.activeLayer];
     const curLayerRank = LAYER_RANK_MAP[stage.activeLayer];
     if (prevStage.deviceId === stage.deviceId && curLayerRank < prevLayerRank) {
@@ -795,6 +804,7 @@ export function buildIsoPacketSnapshot(
   const l4SrcField = getFieldValue(frame.fields, 'l4.srcPort');
   const l4DstField = getFieldValue(frame.fields, 'l4.dstPort');
   const l4FlagsField = getFieldValue(frame.fields, 'l4.flags');
+  const l4StrippedNow = isDecapDelivery && !l4Present;
   const l4Row: IsoLayerRow = {
     number: 4,
     code: 'L4',
@@ -809,11 +819,11 @@ export function buildIsoPacketSnapshot(
     isActiveNow: l4Active,
     isTunRawL3Skip: false,
     status: l4Status,
-    statusLabel: statusToZhLabel(l4Status, false, false, isPureL7Decap),
+    statusLabel: statusToZhLabel(l4Status, false, false, l4StrippedNow),
     byteStart: l4Present ? toRelativeStart(l4LayerSummary?.byteStart) : 0,
     byteLength: l4Present ? l4LayerSummary?.byteLength ?? (draft.protocol === 'UDP' ? 8 : 20) : 0,
     summary: !l4Present
-      ? isPureL7Decap
+      ? l4StrippedNow
         ? '接收端内核已校验端口并剥离 L4 传输层首部'
         : '尚未封装 L4 传输层头部'
       : `${draft.protocol} :${draft.srcPort} → :${draft.dstPort}${
@@ -884,6 +894,7 @@ export function buildIsoPacketSnapshot(
   const l3ChecksumField = getFieldValue(frame.fields, 'l3.checksum');
   const isFakeIp = draft.dstIp.startsWith('198.18.');
 
+  const l3StrippedNow = isDecapDelivery && !l3Present;
   const l3Row: IsoLayerRow = {
     number: 3,
     code: 'L3',
@@ -898,11 +909,11 @@ export function buildIsoPacketSnapshot(
     isActiveNow: l3Active,
     isTunRawL3Skip: false,
     status: l3Status,
-    statusLabel: statusToZhLabel(l3Status, false, false, isPureL7Decap),
+    statusLabel: statusToZhLabel(l3Status, false, false, l3StrippedNow),
     byteStart: l3Present ? toRelativeStart(l3LayerSummary?.byteStart) : 0,
     byteLength: l3Present ? l3LayerSummary?.byteLength ?? (isIpv6 ? 40 : 20) : 0,
     summary: !l3Present
-      ? isPureL7Decap
+      ? l3StrippedNow
         ? '接收端内核已核验目的 IP 与校验和，并剥离 IP 首部'
         : '尚未封装 IP 网络层首部'
       : `${draft.srcIp} → ${draft.dstIp} · TTL=${draft.ttl}${isFakeIp ? ' (Fake-IP)' : ''}`,
@@ -973,6 +984,7 @@ export function buildIsoPacketSnapshot(
   const l2EtherType = isIpv6 ? '0x86DD (IPv6)' : '0x0800 (IPv4)';
   const firstByteHex = encapSlice.bytes.length > 0 ? `0x${byteToHex(encapSlice.bytes[0])}` : '0x45';
 
+  const l2StrippedNow = isDecapDelivery && !l2Present;
   const l2Row: IsoLayerRow = {
     number: 2,
     code: 'L2',
@@ -997,7 +1009,7 @@ export function buildIsoPacketSnapshot(
     isActiveNow: l2Active,
     isTunRawL3Skip: isTunRawL3,
     status: l2Status,
-    statusLabel: statusToZhLabel(l2Status, isTunRawL3, isLoopbackLo0, isPureL7Decap),
+    statusLabel: statusToZhLabel(l2Status, isTunRawL3, isLoopbackLo0, l2StrippedNow),
     byteStart: l2Present ? toRelativeStart(l2LayerSummary?.byteStart) : 0,
     byteLength: l2Present ? l2LayerSummary?.byteLength ?? 14 : 0,
     summary: isTunRawL3
@@ -1007,8 +1019,8 @@ export function buildIsoPacketSnapshot(
       : isLoopbackLo0
         ? '本地回环接口 lo0 (127.0.0.1) 在内核内存递交，不经物理网卡 MAC'
         : !l2Present
-          ? isPureL7Decap
-            ? '接收端网卡已核验 MAC 与 FCS，并剥离 14B 以太网帧头'
+          ? l2StrippedNow
+            ? '本机回环/接收端拆封流程，无物理 L2 以太网帧头'
             : '尚未封装 L2 数据链路层 MAC 帧头'
           : `${draft.srcMac} → ${draft.dstMac} · ${l2EtherType}`,
     deviceActionNote: isTunRawL3
@@ -1203,7 +1215,13 @@ export function buildIsoPacketSnapshot(
       isDropped: l2Status === 'dropped',
       isTunSkip: isTunRawL3,
       accentHex: ISO_META.L2.accentHex,
-      headline: isTunRawL3 ? 'TUN 0B' : l2Present ? `${l2Row.byteLength}B MAC` : absentShortTag,
+      headline: isTunRawL3
+        ? 'TUN 0B'
+        : l2Present
+          ? `${l2Row.byteLength}B MAC`
+          : l2StrippedNow
+            ? '已拆'
+            : absentShortTag,
       targetIsoCode: 'L2',
     },
     {
@@ -1220,7 +1238,7 @@ export function buildIsoPacketSnapshot(
       isDropped: l3Status === 'dropped',
       isTunSkip: false,
       accentHex: ISO_META.L3.accentHex,
-      headline: l3Present ? `${l3Row.byteLength}B TTL=${draft.ttl}` : absentShortTag,
+      headline: l3Present ? `${l3Row.byteLength}B TTL=${draft.ttl}` : l3StrippedNow ? '已拆' : absentShortTag,
       targetIsoCode: 'L3',
     },
     {

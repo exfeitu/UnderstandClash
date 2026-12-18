@@ -467,20 +467,54 @@ test('buildHopActionStory produces clear actor, action, and diffs for every hop 
   assert.ok(stories[1].changes.some((c) => c.id === 'l4-added'));
   assert.ok(stories[1].asciiTip && stories[1].asciiTip.includes('·'));
 
-  // Hop 3: OS loopback adds 20B L3 IPv4 (127.0.0.1)
+  // Hop 3: OS loopback adds 20B L3 IPv4 (127.0.0.1) and prepares U-turn upward
   assert.equal(stories[2].category, 'layer_encap');
   assert.ok(stories[2].actor.includes('lo0'));
   assert.ok(stories[2].changes.some((c) => c.id === 'l3-added'));
+  assert.equal(sysPlan.stages[2].connectionLeg, 1);
 
-  // Hop 4 (pc-clash-tun-core): Major rebuild explaining 107B -> 87B, IP/port/AEAD rewrite
-  assert.equal(stories[3].category, 'proxy_rebuild');
-  assert.equal(stories[3].isMajorRewrite, true);
-  assert.ok(stories[3].whatHappened.includes('AEAD'));
-  assert.ok(stories[3].changes.some((c) => c.id === 'total-len'));
-  assert.ok(stories[3].changes.some((c) => c.id === 'l3-src-ip'));
-  assert.ok(stories[3].changes.some((c) => c.id === 'l3-dst-ip'));
-  assert.ok(stories[3].changes.some((c) => c.id === 'l4-dst-port'));
-  assert.ok(stories[3].changes.some((c) => c.id === 'l7-payload'));
+  // Hop 4 (pc-clash-inbound-l4): Connection 1 turns UP -> L4, strips 20B L3 IP (107B -> 87B)
+  assert.equal(sysPlan.stages[3].id, 'pc-clash-inbound-l4');
+  assert.equal(sysPlan.stages[3].activeLayer, 'L4');
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[3]).bytes.length, 87);
+  assert.equal(stories[3].category, 'decap_deliver');
+  assert.ok(stories[3].whatHappened.includes('127.0.0.1'));
+  assert.ok(stories[3].changes.some((c) => c.id === 'l3-stripped'));
+
+  // Hop 5 (pc-clash-inbound-l7): Connection 1 ends at L7 Clash, strips 20B L4 TCP (87B -> 67B plaintext)
+  assert.equal(sysPlan.stages[4].id, 'pc-clash-inbound-l7');
+  assert.equal(sysPlan.stages[4].activeLayer, 'L7');
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[4]).bytes.length, 67);
+  assert.equal(stories[4].category, 'decap_deliver');
+  assert.ok(stories[4].changes.some((c) => c.id === 'l4-stripped'));
+
+  // Hop 6 (pc-clash-tun-core): Connection 2 starts at L7 Clash, pure 47B AEAD ciphertext (NO premature L3/L4!)
+  assert.equal(sysPlan.stages[5].id, 'pc-clash-tun-core');
+  assert.equal(sysPlan.stages[5].activeLayer, 'L7');
+  assert.equal(sysPlan.stages[5].connectionLeg, 2);
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[5]).bytes.length, 47);
+  assert.equal(stories[5].category, 'proxy_rebuild');
+  assert.equal(stories[5].isMajorRewrite, true);
+  assert.ok(stories[5].whatHappened.includes('AEAD'));
+  assert.ok(stories[5].changes.some((c) => c.id === 'l7-payload'));
+
+  // Hop 7 (pc-clash-out-l4): Connection 2 adds brand-new 20B L4 TCP (:outbound -> :443, 47B -> 67B)
+  assert.equal(sysPlan.stages[6].id, 'pc-clash-out-l4');
+  assert.equal(sysPlan.stages[6].activeLayer, 'L4');
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[6]).bytes.length, 67);
+  assert.equal(stories[6].category, 'layer_encap');
+  assert.ok(stories[6].changes.some((c) => c.id === 'l4-added'));
+
+  // Hop 8 (pc-clash-out-l3): Connection 2 adds brand-new 20B L3 IPv4 (192.168.1.105 -> 45.77.120.88, 67B -> 87B)
+  assert.equal(sysPlan.stages[7].id, 'pc-clash-out-l3');
+  assert.equal(sysPlan.stages[7].activeLayer, 'L3');
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[7]).bytes.length, 87);
+  assert.equal(stories[7].category, 'layer_encap');
+  assert.ok(stories[7].changes.some((c) => c.id === 'l3-added'));
+
+  // Hop 9 (pc-l2-wifi): Physical NIC adds 14B L2 MAC (87B -> 101B)
+  assert.equal(sysPlan.stages[8].id, 'pc-l2-wifi');
+  assert.equal(getEncapsulatedByteSlice(sysPlan.stages[8]).bytes.length, 101);
 
   // Final hop: Pure L7 decapsulation delivery
   const finalStory = stories[stories.length - 1];

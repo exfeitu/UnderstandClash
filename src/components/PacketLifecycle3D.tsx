@@ -4,7 +4,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   DoorOpen,
-  FlaskConical,
   Globe,
   PanelRightClose,
   PanelRightOpen,
@@ -80,12 +79,15 @@ import {
   computeScreenSpacePanDelta,
 } from '../simulation/viewportGizmoMath';
 import {
+  getPrimaryRailForDock,
   LAYOUT_PREFS_KEY,
   loadWorkbenchPrefs,
   MEDIUM_COLORS,
   OVERVIEW_CAM,
+  PRIMARY_RAIL_ITEMS,
   WORKBENCH_TABS,
   type DockTab,
+  type PrimaryRailItem,
   type SavedWorkbenchPrefs,
 } from './three/workbenchConfig';
 import { WorkbenchCommandBar } from './three/WorkbenchCommandBar';
@@ -1313,7 +1315,7 @@ export function PacketLifecycle3D({
             Math.abs(nextVal - targetExpand) < 0.003 ? targetExpand : nextVal;
 
           const isPacketHere = curStage?.deviceId === id;
-          const suppressLabel = Boolean(focusedDeviceRef.current && focusedDeviceRef.current !== id);
+          const suppressLabel = Boolean(focusedDeviceRef.current);
           rig.updateVisualState(
             expandAmountRef.current[id],
             isPacketHere ? curStage.activeLayer : null,
@@ -1405,9 +1407,8 @@ export function PacketLifecycle3D({
           // LEVEL 2: Inside an architectural room/corridor
           const isPacketInThisRoom = packetSpaceId === curSpaceId;
           pRig.group.visible = isPacketInThisRoom;
-          // Show 3D floating PDU card ONLY when zoomed into the expanded device so it never overlaps room-overview nameplates
-          pRig.calloutSprite.visible =
-            isPacketInThisRoom && focusedDeviceRef.current === curStage.deviceId;
+          // Keep expanded device interior clean (active layer & bytes live in the bottom dock & inspector)
+          pRig.calloutSprite.visible = false;
           if (isPacketInThisRoom) {
             pRig.group.scale.setScalar(1.02);
             const expA = expandAmountRef.current[curStage.deviceId] ?? 0;
@@ -1817,26 +1818,166 @@ export function PacketLifecycle3D({
       );
       cablesGroup.add(tube);
     }
-  }, [activeSpaceId, allDevices, topology.cables, plan.activeLinks]);
+
+    // Draw 3D glowing intra-host trajectory ribbon + directional arrows when zoomed into a host PC
+    // so users directly see Connection 1 descending to lo0/TUN, turning UP to Clash, and Connection 2 descending to NIC!
+    if (
+      focusedDeviceId &&
+      allDevices[focusedDeviceId]?.category === 'host' &&
+      getDeviceSpaceId(focusedDeviceId) === activeSpaceId
+    ) {
+      const hostStages = plan.stages.filter((s) => s.deviceId === focusedDeviceId);
+      if (hostStages.length >= 2) {
+        const upVec = new THREE.Vector3(0, 1, 0);
+        // Project the W-curve ribbon slightly proud of the front glass (+Z) so it never hides behind shelf plates
+        const getTrailPoint = (st: (typeof hostStages)[number]) => {
+          const [wx, wy, wz] = getInteriorStageWorldPos(st, 1.0, allDevices);
+          const xSpread =
+            st.hostRelaySide === 'inbound_down'
+              ? -0.35
+              : st.hostRelaySide === 'inbound_up'
+                ? 0.08
+                : st.hostRelaySide === 'outbound_down'
+                  ? 0.42
+                  : 0;
+          return new THREE.Vector3(wx + xSpread, wy, wz + 0.86);
+        };
+
+        for (let i = 0; i < hostStages.length; i++) {
+          const stA = hostStages[i];
+          const pA = getTrailPoint(stA);
+          const isReached = stA.index <= clampedStageIndex;
+          const isCurrent = stA.index === clampedStageIndex;
+          const isUTurnStart = stA.id === 'pc-l3-route' && hostStages[i + 1]?.id === 'pc-clash-inbound-l4';
+          const dotColor = isUTurnStart
+            ? 0xf59e0b
+            : stA.connectionLeg === 2
+              ? 0x7c3aed
+              : stA.connectionLeg === 1
+                ? 0x0284c7
+                : 0x059669;
+
+          const nodeDot = new THREE.Mesh(
+            new THREE.SphereGeometry(isCurrent ? 0.165 : 0.105, 14, 14),
+            new THREE.MeshStandardMaterial({
+              color: dotColor,
+              emissive: dotColor,
+              emissiveIntensity: isCurrent ? 2.1 : isReached ? 1.05 : 0.4,
+              roughness: 0.25,
+              transparent: !isReached,
+              opacity: isReached ? 0.98 : 0.62,
+            })
+          );
+          nodeDot.position.copy(pA);
+          nodeDot.renderOrder = 26;
+          cablesGroup.add(nodeDot);
+
+          if (isCurrent) {
+            const haloRing = new THREE.Mesh(
+              new THREE.TorusGeometry(0.24, 0.032, 10, 24),
+              new THREE.MeshBasicMaterial({
+                color: dotColor,
+                transparent: true,
+                opacity: 0.9,
+              })
+            );
+            haloRing.position.copy(pA);
+            haloRing.renderOrder = 27;
+            cablesGroup.add(haloRing);
+          }
+
+          if (i < hostStages.length - 1) {
+            const stB = hostStages[i + 1];
+            const pB = getTrailPoint(stB);
+            const dist = pA.distanceTo(pB);
+            if (dist < 0.04) continue;
+
+            const isUTurnSeg = stA.id === 'pc-l3-route' && stB.id === 'pc-clash-inbound-l4';
+            const isHandoff = stA.connectionLeg === 1 && stB.connectionLeg === 2;
+            const segColor = isUTurnSeg
+              ? 0xf59e0b
+              : isHandoff
+                ? 0x059669
+                : stB.connectionLeg === 2
+                  ? 0x7c3aed
+                  : 0x0284c7;
+            const segCompleted = stB.index <= clampedStageIndex;
+
+            // Pronounced front-outward U-turn arc from L3 -> L4 so the upward bounce reads unmistakably in 3D
+            const mid = pA.clone().lerp(pB, 0.5);
+            if (isUTurnSeg) {
+              mid.z += 0.55;
+              mid.y -= 0.42;
+            } else if (isHandoff) {
+              mid.y += 0.28;
+              mid.z += 0.16;
+            }
+            const segCurve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+            const segTube = new THREE.Mesh(
+              new THREE.TubeGeometry(
+                segCurve,
+                22,
+                isUTurnSeg ? 0.068 : segCompleted ? 0.056 : 0.038,
+                10,
+                false
+              ),
+              new THREE.MeshStandardMaterial({
+                color: segColor,
+                emissive: segColor,
+                emissiveIntensity: isUTurnSeg ? 1.55 : segCompleted ? 1.25 : 0.42,
+                roughness: 0.26,
+                transparent: !segCompleted && !isUTurnSeg,
+                opacity: segCompleted || isUTurnSeg ? 0.98 : 0.6,
+              })
+            );
+            segTube.renderOrder = 25;
+            cablesGroup.add(segTube);
+
+            // Bold directional arrowhead cone along the midpoint tangent
+            const arrowT = isUTurnSeg ? 0.62 : 0.54;
+            const arrowPos = segCurve.getPoint(arrowT);
+            const tangent = segCurve.getTangent(arrowT).normalize();
+            const cone = new THREE.Mesh(
+              new THREE.ConeGeometry(isUTurnSeg ? 0.16 : 0.13, isUTurnSeg ? 0.36 : 0.29, 12),
+              new THREE.MeshStandardMaterial({
+                color: segColor,
+                emissive: segColor,
+                emissiveIntensity: isUTurnSeg ? 1.7 : segCompleted ? 1.4 : 0.5,
+                transparent: !segCompleted && !isUTurnSeg,
+                opacity: segCompleted || isUTurnSeg ? 1.0 : 0.68,
+              })
+            );
+            cone.position.copy(arrowPos);
+            cone.quaternion.setFromUnitVectors(upVec, tangent);
+            cone.renderOrder = 26;
+            cablesGroup.add(cone);
+          }
+        }
+      }
+    }
+  }, [activeSpaceId, allDevices, topology.cables, plan.activeLinks, plan.stages, focusedDeviceId, clampedStageIndex]);
 
   const deviceList = useMemo(() => Object.values(allDevices), [allDevices]);
   const activeSpaceDevices = useMemo(
     () => (activeSpaceId ? getDevicesInSpace(activeSpaceId, allDevices) : []),
     [activeSpaceId, allDevices]
   );
-  const activeTabMeta = WORKBENCH_TABS.find((t) => t.id === dockTab) ?? WORKBENCH_TABS[0];
+  const activePrimaryRail = getPrimaryRailForDock(dockTab);
 
-  const handleRailClick = (tabId: DockTab) => {
-    if (inspectorOpen && dockTab === tabId) {
+  const handlePrimaryRailClick = (group: PrimaryRailItem) => {
+    const isSameGroup = group.dockTabs.includes(dockTab);
+    if (inspectorOpen && isSameGroup) {
       setInspectorOpen(false);
     } else {
-      setDockTab(tabId);
+      if (!isSameGroup) {
+        setDockTab(group.defaultDock);
+      }
       setInspectorOpen(true);
     }
   };
 
   return (
-    <section className="flex flex-col bg-[#F5F7FA] lg:h-[calc(100vh-49px)] lg:overflow-hidden">
+    <section className="flex flex-col bg-[#F5F7FA] lg:h-[calc(100vh-45px)] lg:overflow-hidden">
       <WorkbenchCommandBar
         scenarioId={scenarioId}
         onSelectScenario={handleSelectScenario}
@@ -1911,16 +2052,16 @@ export function PacketLifecycle3D({
             <div ref={mountRef} className="h-full w-full" />
           )}
 
-          {/* Contextual Spatial Breadcrumb (Macro Globe -> Architectural Room/Corridor -> Device Hardware) */}
-          <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
+          {/* Contextual Spatial Breadcrumb (Quiet frosted inline trail) */}
+          <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
             {activeSpace ? (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white/95 px-2.5 py-1.5 text-xs shadow-xs">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/88 px-2.5 py-1 text-xs backdrop-blur-md">
                 <button
                   type="button"
                   onClick={flyToOverview}
-                  className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-slate-600 transition-colors hover:text-slate-950"
                 >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                   <span>地球仪</span>
                 </button>
                 <span className="text-slate-300">/</span>
@@ -1929,7 +2070,7 @@ export function PacketLifecycle3D({
                     <button
                       type="button"
                       onClick={unfocusDevice}
-                      className="font-medium text-sky-700 hover:underline"
+                      className="font-medium text-slate-600 transition-colors hover:text-slate-950"
                     >
                       {activeSpace.shortLabel}
                     </button>
@@ -1937,26 +2078,15 @@ export function PacketLifecycle3D({
                     <span className="font-semibold text-slate-900">
                       {inspectedDevice.shortLabel}
                     </span>
-                    <span className="hidden font-mono text-[11px] text-slate-500 sm:inline">
-                      {inspectedDevice.layerCapabilityBadge}
-                    </span>
                   </>
                 ) : (
-                  <>
-                    <span className="font-semibold text-slate-900">{activeSpace.shortLabel}</span>
-                    <span className="hidden text-[11px] text-slate-500 sm:inline">
-                      · {activeSpace.spaceTypeLabel} ({activeSpaceDevices.length} 台设备)
-                    </span>
-                  </>
+                  <span className="font-semibold text-slate-900">{activeSpace.shortLabel}</span>
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-white/95 px-2.5 py-1.5 text-xs shadow-xs">
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/88 px-2.5 py-1 text-xs backdrop-blur-md">
                 <Globe className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-                <span className="font-semibold text-slate-900">地球仪全景</span>
-                <span className="hidden text-[11px] text-slate-500 sm:inline">
-                  · 点击建筑进入房间或楼道
-                </span>
+                <span className="font-medium text-slate-800">地球仪全景</span>
               </div>
             )}
 
@@ -1964,10 +2094,10 @@ export function PacketLifecycle3D({
               <button
                 type="button"
                 onClick={() => enterSpace(currentPacketSpaceId)}
-                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/95 px-2.5 py-1.5 text-xs font-medium text-emerald-800 shadow-xs transition-colors hover:bg-emerald-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/95 px-2.5 py-1 text-xs font-medium text-sky-900 backdrop-blur-md transition-colors hover:bg-sky-100"
               >
                 <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>数据包在「{currentPacketSpace.shortLabel}」· 前往</span>
+                <span>前往「{currentPacketSpace.shortLabel}」</span>
               </button>
             )}
           </div>
@@ -2004,34 +2134,35 @@ export function PacketLifecycle3D({
           />
         </div>
 
-        {/* Mobile/Tablet Horizontal Workbench Tab Strip */}
+        {/* Mobile/Tablet Horizontal Workbench Tab Strip (4 Primary Categories) */}
         <div
           className="flex items-stretch overflow-x-auto border-t border-slate-200 bg-white lg:hidden"
           role="tablist"
           aria-label="移动端工具面板切换"
         >
-          {WORKBENCH_TABS.map(({ id, shortLabel, icon: Icon }) => {
-            const active = dockTab === id;
+          {PRIMARY_RAIL_ITEMS.map((group) => {
+            const Icon = group.icon;
+            const active = group.dockTabs.includes(dockTab);
             return (
               <button
-                key={id}
+                key={group.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
-                  setDockTab(id);
+                  if (!active) setDockTab(group.defaultDock);
                   setInspectorOpen(true);
                 }}
-                className={`relative flex h-11 min-w-[74px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-xs font-medium transition-colors ${
-                  active ? 'text-slate-950 font-semibold' : 'text-slate-500 hover:text-slate-900'
+                className={`relative flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-xs transition-colors ${
+                  active ? 'font-semibold text-slate-950' : 'font-medium text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{shortLabel}</span>
+                <span>{group.shortLabel}</span>
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-sky-600"
+                    className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-slate-900"
                   />
                 )}
               </button>
@@ -2039,56 +2170,79 @@ export function PacketLifecycle3D({
           })}
         </div>
 
-        {/* Adaptive Inspector Drawer: Pinned Split-Pane OR Non-Pushing Overlay on Desktop; Inline Below on Mobile */}
+        {/* Adaptive Inspector Drawer: Pinned Split-Pane OR Overlay on Desktop; Inline Below on Mobile */}
         <aside
           aria-label="网络实验室检查器"
-          className={`flex flex-col border-slate-200 bg-white ${
+          className={`flex flex-col border-slate-200/90 bg-white ${
             inspectorOpen
               ? inspectorPinned
-                ? 'w-full border-t lg:h-full lg:w-[440px] lg:shrink-0 lg:border-l lg:border-t-0 xl:w-[472px]'
-                : 'w-full border-t lg:absolute lg:bottom-0 lg:right-12 lg:top-0 lg:z-20 lg:w-[440px] lg:border-l lg:border-t-0 lg:shadow-[-10px_0_28px_rgba(15,23,42,0.08)] xl:w-[472px]'
+                ? 'w-full border-t lg:h-full lg:w-[420px] lg:shrink-0 lg:border-l lg:border-t-0 xl:w-[452px]'
+                : 'w-full border-t lg:absolute lg:bottom-0 lg:right-12 lg:top-0 lg:z-20 lg:w-[420px] lg:border-l lg:border-t-0 lg:shadow-[-10px_0_28px_rgba(15,23,42,0.08)] xl:w-[452px]'
               : 'w-full border-t lg:hidden'
           }`}
         >
           {/* Desktop Inspector Header */}
-          <div className="hidden h-10 shrink-0 items-center justify-between border-b border-slate-200 px-3.5 lg:flex">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-900">{activeTabMeta.label}</span>
-              <span className="text-[11px] text-slate-400">
-                {inspectorPinned ? '固定分屏' : '悬浮覆盖'}
-              </span>
-            </div>
+          <div className="hidden h-10 shrink-0 items-center justify-between border-b border-slate-100 px-4 lg:flex">
+            <span className="text-xs font-semibold text-slate-900">{activePrimaryRail.label}</span>
 
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setInspectorPinned((p) => !p)}
-                title={inspectorPinned ? '切换为悬浮覆盖（不挤压 3D 地球仪）' : '固定在右侧分屏'}
+                title={inspectorPinned ? '切换为悬浮覆盖（不挤压 3D 画面）' : '固定在右侧分屏'}
                 aria-label={inspectorPinned ? '取消固定右侧面板' : '固定右侧面板'}
-                className={`inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors ${
+                className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors ${
                   inspectorPinned
-                    ? 'bg-slate-100 text-slate-800 hover:bg-slate-200'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'text-sky-600 hover:bg-slate-100'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
                 }`}
               >
-                {inspectorPinned ? (
-                  <Pin className="h-3.5 w-3.5 text-sky-600" />
-                ) : (
-                  <PinOff className="h-3.5 w-3.5" />
-                )}
-                <span>{inspectorPinned ? '已固定' : '固定'}</span>
+                {inspectorPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
               </button>
               <button
                 type="button"
                 onClick={() => setInspectorOpen(false)}
                 title="收起检查器 (Esc)"
                 aria-label="收起检查器"
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800"
               >
                 <PanelRightClose className="h-4 w-4" />
               </button>
             </div>
           </div>
+
+          {/* Contextual Sub-Tab Switcher for grouped categories (链路 & 实验) */}
+          {activePrimaryRail.dockTabs.length > 1 && (
+            <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-4 py-2">
+              <div
+                role="tablist"
+                aria-label={`${activePrimaryRail.label}子视图`}
+                className="flex items-center gap-1 rounded-lg bg-slate-200/60 p-0.5"
+              >
+                {activePrimaryRail.dockTabs.map((subId) => {
+                  const meta = WORKBENCH_TABS.find((t) => t.id === subId);
+                  if (!meta) return null;
+                  const active = dockTab === subId;
+                  return (
+                    <button
+                      key={subId}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setDockTab(subId)}
+                      className={`flex-1 whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-colors ${
+                        active
+                          ? 'bg-white font-semibold text-slate-900 shadow-2xs'
+                          : 'font-medium text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Inspector Scroll Body */}
           <div className="flex-1 overflow-y-auto">
@@ -2124,6 +2278,7 @@ export function PacketLifecycle3D({
             {dockTab === 'iso' && (
               <IsoLayerInspectorPanel
                 snapshot={isoSnapshot}
+                allStages={plan.stages}
                 hopStory={hopStory}
                 selectedLayer={selectedIsoLayer}
                 onSelectLayer={setSelectedIsoLayer}
@@ -2245,6 +2400,7 @@ export function PacketLifecycle3D({
             {dockTab === 'bytes' && (
               <ByteProvenanceDissectorPanel
                 currentStage={currentStage}
+                allStages={plan.stages}
                 hopStory={hopStory}
                 stageIndex={clampedStageIndex}
                 totalStages={plan.stages.length}
@@ -2262,37 +2418,38 @@ export function PacketLifecycle3D({
           </div>
         </aside>
 
-        {/* Desktop Right-Edge Slim Activity Rail (Always 1-click reachable, zero clutter) */}
+        {/* Desktop Right-Edge Slim Activity Rail (4 Clean Primary Categories) */}
         <div
-          className="z-30 hidden w-12 shrink-0 flex-col items-center justify-between border-l border-slate-200 bg-white py-2 lg:flex"
+          className="z-30 hidden w-12 shrink-0 flex-col items-center justify-between border-l border-slate-200/90 bg-white py-2.5 lg:flex"
           role="tablist"
           aria-label="桌面工作台工具栏"
         >
-          <div className="flex flex-col items-center gap-1">
-            {WORKBENCH_TABS.map(({ id, label, shortLabel, icon: Icon }) => {
-              const active = inspectorOpen && dockTab === id;
+          <div className="flex flex-col items-center gap-1.5">
+            {PRIMARY_RAIL_ITEMS.map((group) => {
+              const Icon = group.icon;
+              const active = inspectorOpen && group.dockTabs.includes(dockTab);
               return (
                 <button
-                  key={id}
+                  key={group.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  title={label}
-                  onClick={() => handleRailClick(id)}
-                  className={`relative flex h-12 w-10 flex-col items-center justify-center gap-0.5 rounded-md transition-colors ${
+                  title={group.label}
+                  onClick={() => handlePrimaryRailClick(group)}
+                  className={`relative flex h-12 w-10 flex-col items-center justify-center gap-1 rounded-lg transition-colors ${
                     active
-                      ? 'bg-sky-50 text-sky-700 font-semibold'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-slate-100 font-semibold text-slate-950'
+                      : 'text-slate-400 hover:bg-slate-50 hover:text-slate-800'
                   }`}
                 >
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-2 left-0 top-2 w-[2px] rounded-r bg-sky-600"
+                      className="absolute bottom-2.5 left-0 top-2.5 w-[2px] rounded-r bg-slate-900"
                     />
                   )}
                   <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span className="text-[10px] leading-none">{shortLabel}</span>
+                  <span className="text-[10px] leading-none">{group.shortLabel}</span>
                 </button>
               );
             })}
@@ -2304,7 +2461,7 @@ export function PacketLifecycle3D({
               onClick={() => setInspectorOpen((o) => !o)}
               title={inspectorOpen ? '收起检查器' : '展开检查器'}
               aria-label={inspectorOpen ? '收起检查器' : '展开检查器'}
-              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800"
             >
               {inspectorOpen ? (
                 <PanelRightClose className="h-4 w-4" />
@@ -2312,17 +2469,6 @@ export function PacketLifecycle3D({
                 <PanelRightOpen className="h-4 w-4" />
               )}
             </button>
-            {onOpen2DLabs && (
-              <button
-                type="button"
-                onClick={onOpen2DLabs}
-                title="切换到 2D 抓包台"
-                aria-label="切换到 2D 抓包台"
-                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-              >
-                <FlaskConical className="h-4 w-4" />
-              </button>
-            )}
           </div>
         </div>
       </div>

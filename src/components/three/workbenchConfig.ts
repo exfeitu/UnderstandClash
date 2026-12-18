@@ -61,19 +61,71 @@ export const PC_HARDWARE_COMPONENTS = [
   { name: '有线 + Wi-Fi 6E 双网卡', spec: 'L1/L2 物理调制解调与 MAC 封装' },
 ];
 
+export type PrimaryRailId = 'iso' | 'bytes' | 'route' | 'lab';
+
+export interface PrimaryRailItem {
+  id: PrimaryRailId;
+  label: string;
+  shortLabel: string;
+  defaultDock: DockTab;
+  dockTabs: DockTab[];
+  icon: typeof Layers;
+}
+
+export const PRIMARY_RAIL_ITEMS: PrimaryRailItem[] = [
+  {
+    id: 'iso',
+    label: 'ISO 七层数据包',
+    shortLabel: 'ISO层',
+    defaultDock: 'iso',
+    dockTabs: ['iso'],
+    icon: Package,
+  },
+  {
+    id: 'bytes',
+    label: '字节与改包',
+    shortLabel: '字节',
+    defaultDock: 'bytes',
+    dockTabs: ['bytes'],
+    icon: Binary,
+  },
+  {
+    id: 'route',
+    label: '链路与内核',
+    shortLabel: '链路',
+    defaultDock: 'overview',
+    dockTabs: ['overview', 'kernel'],
+    icon: Layers,
+  },
+  {
+    id: 'lab',
+    label: '实验与设备',
+    shortLabel: '实验',
+    defaultDock: 'pc-desktop',
+    dockTabs: ['pc-desktop', 'topology', 'device'],
+    icon: Monitor,
+  },
+];
+
+export function getPrimaryRailForDock(tab: DockTab): PrimaryRailItem {
+  return (
+    PRIMARY_RAIL_ITEMS.find((item) => item.dockTabs.includes(tab)) ?? PRIMARY_RAIL_ITEMS[0]
+  );
+}
+
 export const WORKBENCH_TABS: Array<{
   id: DockTab;
   label: string;
   shortLabel: string;
   icon: typeof Layers;
 }> = [
-  { id: 'overview', label: '链路与设备', shortLabel: '链路', icon: Layers },
   { id: 'iso', label: 'ISO 七层数据包', shortLabel: 'ISO层', icon: Package },
-  { id: 'kernel', label: '内核态↔用户态剖面', shortLabel: '内核', icon: ArrowUpDown },
-  { id: 'pc-desktop', label: '电脑与终端', shortLabel: '电脑', icon: Monitor },
-  { id: 'topology', label: '组网与接线', shortLabel: '接线', icon: Cable },
-  { id: 'device', label: '硬件与分层', shortLabel: '硬件', icon: Cpu },
   { id: 'bytes', label: '字节与改包', shortLabel: '字节', icon: Binary },
+  { id: 'overview', label: '全链路跳点', shortLabel: '链路', icon: Layers },
+  { id: 'kernel', label: '内核↔用户态', shortLabel: '内核', icon: ArrowUpDown },
+  { id: 'pc-desktop', label: '电脑与规则', shortLabel: '电脑', icon: Monitor },
+  { id: 'topology', label: '拓扑接线', shortLabel: '接线', icon: Cable },
+  { id: 'device', label: '设备硬件', shortLabel: '硬件', icon: Cpu },
 ];
 
 export interface GoldenScenarioGroup {

@@ -428,7 +428,7 @@ export function getInterSpaceLinks(
  * Returns the exact 3D position of the packet INSIDE an architectural room/corridor.
  */
 export function getInteriorStageWorldPos(
-  stage: Pick<LifecycleStage3D, 'deviceId' | 'activeLayer' | 'activeSoftware'>,
+  stage: Pick<LifecycleStage3D, 'deviceId' | 'activeLayer' | 'activeSoftware' | 'hostRelaySide'>,
   deviceExpandAmount: number,
   allDevices: Record<string, Device3DSpec>
 ): Vec3Tuple {
@@ -445,12 +445,50 @@ export function getInteriorStageWorldPos(
   let ly = localY;
   let lz = iz;
 
-  if (dev.category === 'host' && stage.activeSoftware && deviceExpandAmount > 0.15) {
-    const mod = PC_SOFTWARE_MODULES[stage.activeSoftware];
-    if (mod && mod.layer === stage.activeLayer) {
-      lx += mod.localX * deviceExpandAmount;
-      ly += 0.24 * deviceExpandAmount;
-      lz += mod.localZ * deviceExpandAmount;
+  if (dev.category === 'host' && deviceExpandAmount > 0.15) {
+    if (stage.hostRelaySide === 'inbound_down') {
+      if (stage.activeLayer === 'L4') {
+        lx -= 0.56 * deviceExpandAmount;
+        lz -= 0.16 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+    } else if (stage.hostRelaySide === 'inbound_up') {
+      if (stage.activeLayer === 'L4') {
+        lx += 0.14 * deviceExpandAmount;
+        lz += 0.24 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+      if (stage.activeLayer === 'L7') {
+        lx += 0.52 * deviceExpandAmount;
+        ly += 0.24 * deviceExpandAmount;
+        lz += 0.06 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+    } else if (stage.hostRelaySide === 'outbound_down') {
+      if (stage.activeLayer === 'L4') {
+        lx += 0.92 * deviceExpandAmount;
+        lz += 0.25 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+      if (stage.activeLayer === 'L3') {
+        lx += 0.74 * deviceExpandAmount;
+        lz += 0.38 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+      if (stage.activeLayer === 'L2') {
+        lx += 0.36 * deviceExpandAmount;
+        lz += 0.2 * deviceExpandAmount;
+        return [lx, ly, lz];
+      }
+    }
+
+    if (stage.activeSoftware) {
+      const mod = PC_SOFTWARE_MODULES[stage.activeSoftware];
+      if (mod && mod.layer === stage.activeLayer) {
+        lx += mod.localX * deviceExpandAmount;
+        ly += 0.24 * deviceExpandAmount;
+        lz += mod.localZ * deviceExpandAmount;
+      }
     }
   }
   return [lx, ly, lz];

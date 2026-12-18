@@ -24,9 +24,9 @@ const NAV_ITEMS: Array<{
   label: string;
   shortLabel: string;
 }> = [
-  { id: 'packet-3d', label: '3D 地球仪透视', shortLabel: '3D透视' },
-  { id: 'labs', label: '2D 抓包台', shortLabel: '抓包台' },
-  { id: 'dashboard', label: '掌握度总览', shortLabel: '总览' },
+  { id: 'packet-3d', label: '3D 透视', shortLabel: '3D' },
+  { id: 'labs', label: '2D 抓包台', shortLabel: '抓包' },
+  { id: 'dashboard', label: '掌握总览', shortLabel: '总览' },
   { id: 'graph', label: '知识图谱', shortLabel: '图谱' },
   { id: 'study', label: '深度学习', shortLabel: '学习' },
 ];
@@ -42,30 +42,34 @@ export function TopBar({
   onSignOut,
   onResetLab,
 }: TopBarProps) {
+  const showMastery = activeView === 'dashboard' || activeView === 'graph' || activeView === 'study';
+
   return (
-    <header className="z-30 border-b border-slate-200 bg-white md:sticky md:top-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 px-3 sm:px-5 lg:h-12 lg:flex-nowrap">
-        {/* Zone 1: Quiet Brand Wordmark (single line, zero attached badge pills) */}
-        <div className="flex h-11 min-w-0 shrink-0 items-center lg:h-12">
-          <h1 className="truncate whitespace-nowrap text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
-            Clash 与真实网络 3D 实验室
+    <header className="z-30 border-b border-slate-200/90 bg-white md:sticky md:top-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 px-3 sm:px-5 lg:h-11 lg:flex-nowrap">
+        {/* Zone 1: Quiet Brand Wordmark */}
+        <div className="flex h-11 min-w-0 shrink-0 items-center">
+          <h1 className="truncate whitespace-nowrap text-[14px] font-semibold tracking-tight text-slate-900">
+            Clash 网络 3D 实验室
           </h1>
         </div>
 
-        {/* Zone 3: Inline Mastery Fraction + Quiet Sync Action */}
-        <div className="flex h-11 shrink-0 items-center gap-3 lg:order-3 lg:h-12">
-          <span
-            className="hidden font-mono text-[11px] text-slate-500 xl:inline"
-            title="当前知识节点掌握进度"
-          >
-            掌握 {masteredCount}/{totalNodes}
-          </span>
+        {/* Zone 3: Quiet Sync Action */}
+        <div className="flex h-11 shrink-0 items-center gap-3 lg:order-3">
+          {showMastery && (
+            <span
+              className="hidden font-mono text-[11px] tabular-nums text-slate-500 xl:inline"
+              title="当前知识节点掌握进度"
+            >
+              掌握 {masteredCount}/{totalNodes}
+            </span>
+          )}
 
           {activeView === 'labs' && onResetLab && (
             <button
               type="button"
               onClick={onResetLab}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
             >
               <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               <span className="hidden sm:inline">重置</span>
@@ -83,7 +87,7 @@ export function TopBar({
                 onClick={onSignOut}
                 title="退出 Google 账号"
                 aria-label="退出 Google 账号"
-                className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>退出</span>
@@ -94,19 +98,19 @@ export function TopBar({
               type="button"
               disabled={authLoading}
               onClick={onSignIn}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
             >
-              <LogIn className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+              <LogIn className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               <span>{authLoading ? '同步中...' : '云端同步'}</span>
             </button>
           )}
         </div>
 
-        {/* Zone 2: Minimalist Hairline Tab Strip (zero pill islands, clear bottom indicator) */}
+        {/* Zone 2: Minimalist Hairline Nav */}
         <nav
           aria-label="主导航切换"
           role="tablist"
-          className="flex w-full items-stretch justify-between border-t border-slate-100 lg:order-2 lg:h-12 lg:w-auto lg:justify-start lg:gap-1 lg:border-t-0"
+          className="flex w-full items-stretch justify-between border-t border-slate-100 lg:order-2 lg:h-11 lg:w-auto lg:justify-start lg:gap-1 lg:border-t-0"
         >
           {NAV_ITEMS.map(({ id, label, shortLabel }) => {
             const active = activeView === id;
@@ -117,10 +121,10 @@ export function TopBar({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onViewChange(id)}
-                className={`relative inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap px-2 text-xs font-medium transition-colors sm:px-3 lg:h-12 lg:flex-none ${
+                className={`relative inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap px-2.5 text-xs transition-colors sm:px-3.5 lg:h-11 lg:flex-none ${
                   active
-                    ? 'text-slate-950 font-semibold'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'font-semibold text-slate-950'
+                    : 'font-medium text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <span className="sm:hidden">{shortLabel}</span>
@@ -128,7 +132,7 @@ export function TopBar({
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-sky-600"
+                    className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-slate-900"
                   />
                 )}
               </button>

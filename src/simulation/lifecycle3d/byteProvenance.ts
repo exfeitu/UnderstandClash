@@ -94,9 +94,17 @@ export function getByteProvenanceList(
   const isNgrokEdge = stageId === 'ng-edge-reverse';
   const isCdnEdge = deviceId === 'cdn-edge';
   const isGeminiDest = deviceId === 'public-server' && frame.draft.srcIp === '45.77.120.88';
+  const isClashInboundL4 = stageId === 'pc-clash-inbound-l4';
+  const isClashInboundL7 = stageId === 'pc-clash-inbound-l7';
+  const isClashOutL4 = stageId === 'pc-clash-out-l4';
+  const isClashOutL3 = stageId === 'pc-clash-out-l3';
   const isClashStage = stageId === 'pc-clash-tun-core';
+  const isClashOutboundL3Stage = isClashStage || isClashOutL3;
+  const isClashOutboundL4Stage = isClashStage || isClashOutL4;
   const isClashActiveOnPc =
     isClashStage ||
+    isClashOutL4 ||
+    isClashOutL3 ||
     (stageId === 'pc-l2-wifi' && Boolean(frame.draft.socketBoundToPhysNic));
   const isProxyEncrypted = frame.draft.l7Type === 'PROXY_ENCRYPTED';
   const isClashEncrypted = isProxyEncrypted && !isTailscaleStage && !isFrpStage && !isNgrokStage;
@@ -239,8 +247,8 @@ export function getByteProvenanceList(
             ? 'ngrok Cloud Edge 边缘节点内核 IPv4 栈（反向隧道注入）'
             : isUsProxy
               ? '美国代理服务器内核 IPv4 栈（发起新连接重封）'
-              : isClashStage
-                ? 'Clash 出站 Socket 经 OS 内核 IPv4 栈封装'
+              : isClashOutboundL3Stage
+                ? 'Clash 出站连接 ② 经 OS 内核 IPv4 栈封装'
                 : isTailscaleStage && isTunRawL3
                   ? 'Tailscale 虚拟网卡 tailscale0（WireGuard 三层 TUN）'
                   : isLoopbackLo0
@@ -260,7 +268,7 @@ export function getByteProvenanceList(
           stageId === 'pc-l3-route' ||
           stageId === 'cgnat-pc-l3' ||
           stageId === 'ts-pc-l3-lpm' ||
-          isClashStage ||
+          isClashOutboundL3Stage ||
           isUsProxy ||
           isFrpVpsBridge ||
           isNgrokEdge;
@@ -272,8 +280,8 @@ export function getByteProvenanceList(
               ? '在 Clash TUN 虚拟网卡中无 L2 帧头，0x45 直接位于第 0 字节！这是区分 TUN 三层裸包与普通以太网帧的铁证。'
               : isLoopbackLo0
                 ? '未开 TUN 时，Chrome 发往本机 127.0.0.1:7890 走回环接口 lo0，不需要物理网卡 MAC 帧头，直接从 IPv4 首字节 0x45 开始。'
-                : isClashStage
-                  ? 'Clash 核心刚创建出站 IPv4 套接字，首字节 0x45 表示 IPv4 + 20B 首部；下一跳出物理网卡时会在最前面补上 14B 以太网帧头。'
+                : isClashOutboundL3Stage
+                  ? 'OS 内核刚为 Clash 的全新出站连接 ② 封装 20B IPv4 首部（首字节 0x45）；下一跳交给物理网卡时会在最前面补上 14B 以太网帧头。'
                   : 'OS 内核网络层刚封装 20B IPv4 首部（首字节 0x45 表示 IPv4 + 20B 首部），下一跳递交物理网卡时将在最前面补上 14B 以太网 L2 帧头。';
         break;
       }
@@ -294,15 +302,15 @@ export function getByteProvenanceList(
             ? 'ngrok Cloud Edge 内核 IPv4 栈'
             : isUsProxy
               ? '美国代理节点内核 IPv4 栈'
-              : isClashStage
-                ? 'Clash 核心封装加密载荷后由内核计算'
+              : isClashOutboundL3Stage
+                ? 'OS 内核为 Clash 连接 ② 计算 IP 总长'
                 : 'OS 内核 IPv4 协议栈';
         stampBadge = '内核算包长';
         stampTone = 'sky';
         changedAtThisHop =
           stageId === 'pc-l3-route' ||
           stageId === 'cgnat-pc-l3' ||
-          isClashStage ||
+          isClashOutboundL3Stage ||
           isUsProxy ||
           isFrpVpsBridge ||
           isNgrokEdge;
@@ -370,7 +378,7 @@ export function getByteProvenanceList(
           stampedBy = 'OS 内核 IPv4 协议栈（写入初始跳数上限）';
           stampBadge = '内核置初始 TTL';
           stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route';
+          changedAtThisHop = stageId === 'pc-l3-route' || isClashOutboundL3Stage;
         }
         purpose =
           '路由防环路生命计数器：每经过一台 L3 路由器就减 1（L2 交换机/AP/光猫不减），归零立刻丢包并回发 ICMP Time Exceeded。';
@@ -381,7 +389,7 @@ export function getByteProvenanceList(
         stampedBy = 'OS 内核 IPv4 协议栈';
         stampBadge = frame.draft.protocol === 'TCP' ? '标识 L4=TCP(0x06)' : '标识 L4=UDP(0x11)';
         stampTone = 'sky';
-        changedAtThisHop = stageId === 'pc-l3-route';
+        changedAtThisHop = stageId === 'pc-l3-route' || isClashOutboundL3Stage;
         purpose =
           '1 字节上层协议号（0x06=TCP，0x11=UDP），告诉目标主机拆掉 IPv4 头部后把载荷交给 TCP 还是 UDP 引擎。';
         break;
@@ -422,7 +430,8 @@ export function getByteProvenanceList(
           stampedBy = 'OS 内核 IPv4 引擎（按 RFC 1071 对 20B 首部逐词反码求和）';
           stampBadge = 'RFC 1071 校验';
           stampTone = 'sky';
-          changedAtThisHop = stageId === 'pc-l3-route' || stageId === 'cgnat-pc-l3' || isClashStage;
+          changedAtThisHop =
+            stageId === 'pc-l3-route' || stageId === 'cgnat-pc-l3' || isClashOutboundL3Stage;
         }
         purpose =
           '2 字节硬件级防篡改校验码：只要 IPv4 首部里任意 1 bit（包括 TTL/IP）发生变动都必须重算，否则下一跳直接静默丢包。';
@@ -481,10 +490,10 @@ export function getByteProvenanceList(
           stampTone = 'amber';
           changedAtThisHop = true;
         } else if (isClashActiveOnPc) {
-          stampedBy = `Clash 防环路出站 Socket（绑定物理网卡 IP ${frame.draft.srcIp}）`;
+          stampedBy = `Clash 连接 ② 出站 Socket（绑定物理网卡 IP ${frame.draft.srcIp}）`;
           stampBadge = 'Clash 绑定物理 IP';
           stampTone = 'violet';
-          changedAtThisHop = isClashStage;
+          changedAtThisHop = isClashOutboundL3Stage;
         } else if (stageId === 'pc-l2-wifi' || stageId === 'cgnat-pc-l2') {
           stampedBy = `本机物理网卡出站（携带 OS 写入的本机源 IP ${frame.draft.srcIp}）`;
           stampBadge = '本机物理网卡 IP';
@@ -564,11 +573,11 @@ export function getByteProvenanceList(
           stampBadge = '美代理填目标 IP';
           stampTone = 'emerald';
           changedAtThisHop = isUsProxy;
-        } else if (isClashStage || (isClashEncrypted && !stageId.startsWith('pc-l7'))) {
-          stampedBy = `Clash 核心规则引擎（命中代理规则，将目的 IP 设为美国出口节点 ${frame.draft.dstIp}）`;
-          stampBadge = 'Clash 改写为美节点';
+        } else if (isClashOutboundL3Stage || (isClashEncrypted && !stageId.startsWith('pc-l7'))) {
+          stampedBy = `Clash 连接 ② 经 OS 内核写入外层目标 IP（指向美国出口节点 ${frame.draft.dstIp}）`;
+          stampBadge = 'Clash 指向美节点';
           stampTone = 'violet';
-          changedAtThisHop = isClashStage;
+          changedAtThisHop = isClashOutboundL3Stage;
         } else if (frame.draft.dstIp.startsWith('198.18.')) {
           stampedBy = 'Clash 内置 Fake-IP DNS（0ms 签发假地址 198.18.0.x 引流进 TUN）';
           stampBadge = 'Clash Fake-IP';
@@ -622,9 +631,14 @@ export function getByteProvenanceList(
           stampBadge = 'CDN 边缘 L4';
           stampTone = 'sky';
           changedAtThisHop = true;
-        } else if (isClashStage) {
-          stampedBy = 'Clash 核心代理出站 Socket（新建发往美国节点 :443 的加密隧道 TCP 连接）';
-          stampBadge = 'Clash 外层 TCP';
+        } else if (isClashInboundL4) {
+          stampedBy = `OS 内核 / TUN 剥离 L3 IP 头后检视目的端口 :${frame.draft.dstPort}（命中 Clash 入站监听！）`;
+          stampBadge = '拆 L3 查端口交付';
+          stampTone = 'sky';
+          changedAtThisHop = false;
+        } else if (isClashOutboundL4Stage) {
+          stampedBy = `OS 内核 TCP 协议栈（为 Clash 新建的连接 ② 分配端口 :${frame.draft.srcPort} → :${frame.draft.dstPort}）`;
+          stampBadge = '连接 ② 新 TCP 头';
           stampTone = 'violet';
           changedAtThisHop = true;
         } else {
@@ -745,11 +759,23 @@ export function getByteProvenanceList(
           stampBadge = isClashEncrypted ? 'AEAD 密文·沿途盲视' : 'L7 原样密封透传';
           stampTone = isClashEncrypted ? 'violet' : 'emerald';
           changedAtThisHop = false;
+        } else if (isClashInboundL7) {
+          stampedBy = `Clash 核心刚从连接 ① 拆封收到的原始 L7 请求（${appName} 明文载荷，准备匹配分流规则）`;
+          stampBadge = 'Clash 收信读域名';
+          stampTone = 'emerald';
+          changedAtThisHop = false;
         } else if (isClashStage && isClashEncrypted) {
-          stampedBy = `Clash 核心代理引擎（把 ${appName} 的原始请求加密打包进 TLS+AEAD 隧道）`;
+          stampedBy = `Clash 核心代理引擎（把 ${appName} 的原始请求加密打包进 AEAD 隧道，开启连接 ②）`;
           stampBadge = 'Clash 加密隧道载荷';
           stampTone = 'violet';
           changedAtThisHop = true;
+        } else if (isClashOutL4 || isClashOutL3) {
+          stampedBy = isClashEncrypted
+            ? 'Clash 连接 ② 已加密的 AEAD 载荷（OS 正在逐层套上新 L4/L3 外壳，L7 字节不变）'
+            : 'Clash 连接 ② 直连业务载荷（OS 正在逐层套上新 L4/L3 外壳，L7 字节不变）';
+          stampBadge = isClashEncrypted ? '连接 ② AEAD 密文' : '连接 ② L7 载荷';
+          stampTone = isClashEncrypted ? 'violet' : 'emerald';
+          changedAtThisHop = false;
         } else if (isUsProxy) {
           stampedBy = '美国代理服务端（解开日本密文，还原纯正 TLS ClientHello 发往目标/CDN）';
           stampBadge = '美代理还原 L7 载荷';

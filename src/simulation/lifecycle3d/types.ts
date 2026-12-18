@@ -119,6 +119,10 @@ export interface LifecycleStage3D {
   activeLayer: Layer3DId;
   /** Which concrete software/kernel module inside `pc-host` currently holds the packet */
   activeSoftware?: PcSoftwareId;
+  /** Optional host-internal dual-connection leg marker (1 = App->Proxy local leg, 2 = Proxy->Remote outbound leg) */
+  connectionLeg?: 1 | 2;
+  /** Spatial column hint inside an expanded host PC so down/up/down relay paths never overlap in 3D */
+  hostRelaySide?: 'inbound_down' | 'inbound_up' | 'outbound_down';
   phaseLabel: string;
   title: string;
   detail: string;

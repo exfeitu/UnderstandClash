@@ -46,6 +46,7 @@ import {
   type PacketIntervention,
 } from '../../simulation/packetLifecycle3d';
 import type { HopActionStory } from '../../simulation/lifecycle3d/hopActionStory';
+import { HostRelayFlowDiagram } from './HostRelayFlowDiagram';
 
 const MEDIUM_LABELS: Record<CableMedium, string> = {
   wifi: 'Wi-Fi 6 无线',
@@ -930,6 +931,7 @@ export function TopologyBuilderPanel({
 
 interface ByteProvenanceDissectorPanelProps {
   currentStage: LifecycleStage3D;
+  allStages?: LifecycleStage3D[];
   hopStory: HopActionStory;
   stageIndex: number;
   totalStages: number;
@@ -946,6 +948,7 @@ interface ByteProvenanceDissectorPanelProps {
 
 export function ByteProvenanceDissectorPanel({
   currentStage,
+  allStages = [],
   hopStory,
   stageIndex,
   totalStages,
@@ -976,156 +979,144 @@ export function ByteProvenanceDissectorPanel({
   const missingLayerLabels = encap.missingOuterLayers.map((l) =>
     l === 'L2' ? 'L2 MAC' : l === 'L3' ? 'L3 IP' : 'L4 TCP/UDP'
   );
+  const isHostL4Decap = currentStage.id === 'pc-clash-inbound-l4';
+  const isClashConn2Start = currentStage.id === 'pc-clash-tun-core' && !encap.presentLayers.L4;
   const isDecapDelivery =
+    !isClashConn2Start &&
     currentStage.index > 0 &&
     !encap.presentLayers.L2 &&
     !encap.presentLayers.L3 &&
     !encap.presentLayers.L4;
 
   return (
-    <div className="divide-y divide-slate-200">
-      {/* Section 0: Hop-by-Hop Action & Byte-Change Story (Who did what to the packet at THIS hop) */}
-      <div
-        data-testid="hop-action-story-card"
-        className={`space-y-2 p-3.5 ${
-          hopStory.category === 'dropped'
-            ? 'bg-rose-50/70'
-            : hopStory.isMajorRewrite
-              ? 'bg-amber-50/65'
-              : 'bg-slate-50/75'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-900">
-            <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
-              第 {stageIndex + 1}/{totalStages} 跳
-            </span>
-            <span className="truncate">{hopStory.actor}</span>
+    <div className="divide-y divide-slate-100">
+      {/* Section 0: Calm Hop Explanation + Host Dual-Connection Path */}
+      <div data-testid="hop-action-story-card" className="space-y-2.5 p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="min-w-0 text-[13px] font-semibold text-slate-900">
+            第 {stageIndex + 1}/{totalStages} 跳 · {hopStory.actor}
           </div>
           <span
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+            className={`shrink-0 text-[11px] font-semibold ${
               hopStory.category === 'dropped'
-                ? 'border-rose-300 bg-rose-100 text-rose-900'
+                ? 'text-rose-700'
                 : hopStory.isMajorRewrite
-                  ? 'border-amber-300 bg-amber-100 text-amber-900'
-                  : hopStory.category === 'layer_encap' || hopStory.category === 'origin_create'
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-200 bg-white text-slate-700'
+                  ? 'text-amber-700'
+                  : 'text-slate-500'
             }`}
           >
             {hopStory.actionBadge}
           </span>
         </div>
 
-        <p className="text-[11px] leading-relaxed text-slate-700">{hopStory.whatHappened}</p>
+        <p
+          className={`rounded-lg px-3 py-2 text-xs leading-relaxed ${
+            hopStory.category === 'dropped'
+              ? 'bg-rose-50/90 text-rose-950'
+              : hopStory.isMajorRewrite
+                ? 'bg-amber-50/70 text-slate-800'
+                : 'bg-slate-50 text-slate-700'
+          }`}
+        >
+          {hopStory.whatHappened}
+        </p>
 
         {hopStory.changes.length > 0 ? (
-          <div className="space-y-1 rounded-md border border-slate-200/90 bg-white/95 p-2">
-            <div className="text-[10px] font-semibold text-slate-500">
-              本跳对比上一跳的具体改动（点击字段可定位下方字节）
-            </div>
-            <div className="space-y-1">
-              {hopStory.changes.map((c) => {
-                const interactive = Boolean(c.fieldId);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={!interactive}
-                    onClick={() => c.fieldId && onSelectField(c.fieldId)}
-                    className={`flex w-full flex-wrap items-center gap-1 rounded px-1.5 py-0.5 text-left font-mono text-[10px] transition-colors ${
-                      interactive
-                        ? 'hover:bg-sky-50 cursor-pointer'
-                        : 'cursor-default'
-                    }`}
-                  >
-                    <span className="font-semibold text-slate-800">{c.label}</span>
-                    <span className="text-slate-400 line-through">{c.before}</span>
-                    <ArrowRight className="h-2.5 w-2.5 shrink-0 text-amber-600" aria-hidden="true" />
-                    <span className="font-semibold text-slate-950">{c.after}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="space-y-0.5">
+            {hopStory.changes.map((c) => {
+              const interactive = Boolean(c.fieldId);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={!interactive}
+                  onClick={() => c.fieldId && onSelectField(c.fieldId)}
+                  className={`flex w-full flex-wrap items-center gap-1.5 rounded px-1 py-0.5 text-left font-mono text-[11px] tabular-nums transition-colors ${
+                    interactive ? 'cursor-pointer hover:bg-slate-50' : 'cursor-default'
+                  }`}
+                >
+                  <span className="font-semibold text-slate-700">{c.label}</span>
+                  <span className="text-slate-400 line-through">{c.before}</span>
+                  <ArrowRight className="h-2.5 w-2.5 shrink-0 text-amber-600" aria-hidden="true" />
+                  <span className="font-semibold text-slate-950">{c.after}</span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           hopStory.unchangedNote && (
-            <div className="rounded border border-slate-200 bg-white/80 px-2 py-1 text-[10px] text-slate-600">
-              {hopStory.unchangedNote}
-            </div>
+            <p className="text-[11px] text-slate-500">{hopStory.unchangedNote}</p>
           )
+        )}
+
+        {allStages.length > 0 && currentStage.connectionLeg !== undefined && (
+          <HostRelayFlowDiagram
+            stages={allStages}
+            currentStageIndex={stageIndex}
+            onStepToStage={onStepToStage}
+          />
         )}
       </div>
 
       {/* Section 1: Wire-Level Clickable Hex Bytes + Selected Field Attribution */}
-      <div className="space-y-3 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-            <Network className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-            <span>
-              {encap.presentLayers.L2
-                ? '原始字节帧'
-                : isDecapDelivery
-                  ? '已解封 L7 载荷字节'
-                  : '当前已封装字节'}
-            </span>
-            <span className="font-mono text-[11px] font-normal text-slate-500">
-              {encap.bytes.length} B
-            </span>
-          </div>
-          <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-600">
-            {(['L2', 'L3', 'L4', 'L7'] as const).map((layer) => {
-              const present = encap.presentLayers[layer];
-              return (
-                <span
-                  key={layer}
-                  className={`inline-flex items-center gap-1 ${
-                    present ? 'text-slate-700 font-medium' : 'text-slate-300 line-through'
-                  }`}
-                  title={
-                    present
-                      ? `${layer} 已存在`
-                      : isDecapDelivery
-                        ? `${layer} 已被接收端拆封剥离`
-                        : `${layer} 本跳尚未封装`
-                  }
-                >
+      <div className="space-y-3 p-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+              <Network className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              <span>
+                {encap.presentLayers.L2
+                  ? '原始字节帧'
+                  : isDecapDelivery
+                    ? '已解封 L7 载荷字节'
+                    : isHostL4Decap
+                      ? '已剥离 L3 · 露出 L4+L7 字节'
+                      : '当前已封装字节'}
+              </span>
+              <span className="font-mono text-[11px] font-normal tabular-nums text-slate-500">
+                {encap.bytes.length} B
+              </span>
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[10px]">
+              {(['L2', 'L3', 'L4', 'L7'] as const).map((layer) => {
+                const present = encap.presentLayers[layer];
+                return (
                   <span
-                    className={`h-2 w-2 rounded-full ${present ? LAYER_DOT[layer] : 'bg-slate-200'}`}
-                    aria-hidden="true"
-                  />
-                  {layer}
-                </span>
-              );
-            })}
+                    key={layer}
+                    className={`inline-flex items-center gap-1 ${
+                      present ? 'font-medium text-slate-700' : 'text-slate-300 line-through'
+                    }`}
+                    title={
+                      present
+                        ? `${layer} 已存在`
+                        : isDecapDelivery || (isHostL4Decap && layer === 'L3')
+                          ? `${layer} 已被拆封剥离`
+                          : `${layer} 本跳尚未封装`
+                    }
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${present ? LAYER_DOT[layer] : 'bg-slate-200'}`}
+                      aria-hidden="true"
+                    />
+                    {layer}
+                  </span>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {missingLayerLabels.length > 0 && (
-          <div className="rounded-md border border-slate-200 bg-slate-50/90 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600">
-            {isDecapDelivery ? (
-              <>
-                <span className="font-semibold text-emerald-700">接收端已逐层拆封剥离 L2/L3/L4 外壳</span>
-                ：网卡与内核校验完 MAC、IP 和端口后已剥离外层首部，应用进程此刻只收到还原后的纯 L7 载荷。
-              </>
-            ) : !encap.presentLayers.L3 && !encap.presentLayers.L4 ? (
-              <>
-                <span className="font-semibold text-emerald-700">当前仅生成了 L7 应用层载荷</span>
-                ：此时还没有 <span className="font-mono text-slate-800">{missingLayerLabels.join(' / ')}</span> 首部；随着点击「下一步」，协议栈会依次在最前面追加各层外壳字节。
-              </>
-            ) : !encap.presentLayers.L3 ? (
-              <>
-                <span className="font-semibold text-indigo-700">当前已封装 L4 + L7</span>
-                ：尚未套上 <span className="font-mono text-slate-800">{missingLayerLabels.join(' / ')}</span> 首部（下一跳将添加 IP 头）。
-              </>
-            ) : (
-              <>
-                <span className="font-semibold text-sky-700">当前已封装 L3 + L4 + L7</span>
-                ：暂未封装 <span className="font-mono text-slate-800">L2 MAC 帧头</span>（主机内回环 / TUN / 待出物理网卡）。
-              </>
-            )}
-          </div>
-        )}
+          {missingLayerLabels.length > 0 && (
+            <p className="text-[11px] text-slate-500">
+              {isHostL4Decap
+                ? '已剥离 20B L3 首部，正在核对 L4 目的端口交付给 Clash。'
+                : isClashConn2Start
+                  ? `连接 ② 刚在 L7 生成新载荷，尚未封装 ${missingLayerLabels.join(' / ')}。`
+                  : isDecapDelivery
+                    ? '外层首部已逐层剥离，当前仅剩还原后的纯 L7 应用载荷。'
+                    : `尚未封装 ${missingLayerLabels.join(' / ')} 首部，后续跳将逐层向前追加。`}
+            </p>
+          )}
+        </div>
 
         {/* Byte Display Mode Switcher + Matrix */}
         <div className="space-y-1.5">

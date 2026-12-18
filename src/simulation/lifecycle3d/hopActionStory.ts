@@ -358,7 +358,43 @@ export function buildHopActionStory(
     };
   }
 
-  // 3. Final Pure L7 Decapsulation Delivery
+  // 3a. Host-Internal Connection 1 Decapsulation UP toward Clash (Hop 3 -> Hop 4 -> Hop 5)
+  if (id === 'pc-clash-inbound-l4' && prevDraft) {
+    const cameFromLoopback = prevDraft.dstIp === '127.0.0.1';
+    return {
+      hopNumber,
+      actor: cameFromLoopback
+        ? 'OS 内核回环收包 (lo0 掉头向上 → L4)'
+        : 'Clash TUN 内置协议栈 (向上拆包 → L4)',
+      actionBadge: '连接 ① 向上 · 剥离 L3 IP',
+      category: 'decap_deliver',
+      isMajorRewrite: false,
+      whatHappened: cameFromLoopback
+        ? `为什么第 3 跳会从 L3 往上跳到这一跳？因为上一跳的目的 IP 是 127.0.0.1（就是这台电脑自己），操作系统不会往下发给物理网卡，而是在回环接口 lo0 原地掉头向上收包：先剥掉最前面的 20B L3 IP 头（${prevLen}B → ${currLen}B），露出紫色 L4 TCP 头看到目的端口是 :${currDraft.dstPort}，从而精准定位到监听 :${currDraft.dstPort} 的 Clash 软件！`
+        : `为什么从 L3 往上跳？因为上一跳命中了 Clash TUN 虚拟网卡，数据包不走物理网卡，而是由 TUN 驱动调头向上交给内置协议栈拆封：先剥掉 20B Fake-IP (${prevDraft.dstIp}) 首部（${prevLen}B → ${currLen}B），露出 L4 TCP 报文段准备送交 Clash 核心！`,
+      changes,
+      asciiTip: binaryAsciiTip,
+    };
+  }
+
+  if (id === 'pc-clash-inbound-l7' && prevDraft) {
+    const cameFromLoopback = prevDraft.dstPort === 7890 || prevDraft.dstIp === '127.0.0.1';
+    return {
+      hopNumber,
+      actor: cameFromLoopback
+        ? 'OS 内核交付 → Clash :7890 入站收信'
+        : 'Clash TUN 协议栈 → Clash 核心收信',
+      actionBadge: '连接 ① 终点 · 剥离 L4 收信',
+      category: 'decap_deliver',
+      isMajorRewrite: false,
+      whatHappened: cameFromLoopback
+        ? `OS 内核继续剥掉 20B L4 TCP 首部（:${prevDraft.srcPort} → :7890，总长 ${prevLen}B → ${currLen}B），只把最里层 ${currLen}B 纯明文「CONNECT ${currDraft.domain}:443」递交给 Clash 软件！至此「连接 ①（${appDisplayName(sourceApp)} ↔ 本机 Clash）」已经彻底收信结束，下一步 Clash 会作为新客户端另开「连接 ②」。`
+        : `协议栈继续剥掉 20B L4 TCP 首部（${prevLen}B → ${currLen}B），将纯 L7 载荷递交给 Clash 核心，并反查 Fake-IP 映射表还原真实目标域名「${currDraft.domain}」。至此「连接 ①」已交付结束，下一步 Clash 将新建「连接 ②」出站！`,
+      changes,
+    };
+  }
+
+  // 3b. Final Pure L7 Decapsulation Delivery (Remote Server / NAS / DNS / Peer)
   if (
     isPureL7 &&
     prevEncap &&
@@ -375,13 +411,38 @@ export function buildHopActionStory(
     };
   }
 
-  // 4. Clash Proxy Core rebuild / encryption inside PC (e.g. Hop 3 -> Hop 4!)
+  // 4. Clash Proxy Core Connection 2 Start (L7 Encryption / Direct Outbound Socket)
   const isClashCoreStage =
     id === 'pc-clash-tun-core' ||
     id === 'multi-clash-hijack' ||
     (currentStage.deviceId === 'pc-host' && currentStage.activeSoftware === 'clash');
   if (isClashCoreStage && prevDraft) {
     const encryptedNow = currEncrypted && !prevEncrypted;
+    if (isPureL7) {
+      if (encryptedNow) {
+        return {
+          hopNumber,
+          actor: 'Clash 代理核心 (L7 加密并新建连接 ②)',
+          actionBadge: '连接 ② 起点 · AEAD 加密打包',
+          category: 'proxy_rebuild',
+          isMajorRewrite: true,
+          whatHappened: `上一跳「连接 ①」已结束，现在 Clash 作为“转运站”发起全新的「连接 ②」准备发往美国节点 ${currDraft.dstIp}:${currDraft.dstPort}！它先在 L7 把原 ${prevL7Len}B 明文加密压缩为 ${currL7Len}B AEAD 密文（绿色字节前段可见伪装域名 proxy-edge.example，后段为随机加密密文）。注意：此刻仍在 L7 应用层，还没有任何新 TCP/IP 外壳，点击「下一步」看 OS 内核为连接 ② 重新逐层封包！`,
+          changes,
+          asciiTip:
+            '绿色 L7 前段可见伪装域名 proxy-edge.example，紧接着的随机字符/点号正是加密后的 AEAD 密文载荷。',
+        };
+      }
+      return {
+        hopNumber,
+        actor: 'Clash 代理核心 (L7 规则直连 · 新建连接 ②)',
+        actionBadge: '连接 ② 起点 · 直连重发',
+        category: 'proxy_rebuild',
+        isMajorRewrite: true,
+        whatHappened: `上一跳「连接 ①」已结束，Clash 命中 DIRECT 直连规则，现在新建发往真实目标 ${currDraft.dstIp}:${currDraft.dstPort} 的出站「连接 ②」（保留纯 L7 业务载荷 ${currL7Len}B），下一步将由操作系统内核为连接 ② 重新套上新的 L4 TCP 与 L3 IP 首部。`,
+        changes,
+      };
+    }
+
     const cameFromLoopback = prevDraft.dstIp === '127.0.0.1';
     const cameFromFakeIp = prevDraft.dstIp.startsWith('198.18.');
     if (encryptedNow) {
@@ -465,13 +526,20 @@ export function buildHopActionStory(
     !currEncap.presentLayers.L3
   ) {
     const l4Size = currDraft.protocol === 'UDP' ? 8 : 20;
+    const isConn2 = currentStage.connectionLeg === 2 || id === 'pc-clash-out-l4';
     return {
       hopNumber,
-      actor: `操作系统内核 ${currDraft.protocol} 传输层协议栈`,
-      actionBadge: `追加 ${l4Size}B L4 ${currDraft.protocol} 首部`,
+      actor: isConn2
+        ? `OS 内核 ${currDraft.protocol} 传输层栈 (连接 ② 出站)`
+        : `操作系统内核 ${currDraft.protocol} 传输层协议栈`,
+      actionBadge: isConn2
+        ? `连接 ② · 追加 ${l4Size}B L4 ${currDraft.protocol}`
+        : `追加 ${l4Size}B L4 ${currDraft.protocol} 首部`,
       category: 'layer_encap',
       isMajorRewrite: false,
-      whatHappened: `内核在原有 ${prevLen}B L7 载荷最前面新加了 ${l4Size}B 紫色 ${currDraft.protocol} 首部（写入源端口 :${currDraft.srcPort} → 目的端口 :${currDraft.dstPort} 及序号/控制标志），总长增至 ${currLen}B；绿色 L7 文本原封不动，L3 IP 与 L2 MAC 头尚未封装。`,
+      whatHappened: isConn2
+        ? `OS 内核为 Clash 新建的「连接 ②」分配全新临时源端口 :${currDraft.srcPort}，目的端口改为远程服务器的 :${currDraft.dstPort}（不再是本机的 :7890），在 ${prevLen}B 绿色 L7 载荷最前面追加 ${l4Size}B 紫色 ${currDraft.protocol} 首部（总长增至 ${currLen}B）。`
+        : `内核在原有 ${prevLen}B L7 载荷最前面新加了 ${l4Size}B 紫色 ${currDraft.protocol} 首部（写入源端口 :${currDraft.srcPort} → 目的端口 :${currDraft.dstPort} 及序号/控制标志），总长增至 ${currLen}B；绿色 L7 文本原封不动，L3 IP 与 L2 MAC 头尚未封装。`,
       changes,
       asciiTip: `前面新增的 ${l4Size} 个紫色字节存的是端口、序号等二进制数字，切到字符模式显示为 · 属正常现象。`,
     };
@@ -484,14 +552,27 @@ export function buildHopActionStory(
     !currEncap.presentLayers.L2
   ) {
     const hdrSize = isIpv6 ? 40 : 20;
+    const isConn2 = currentStage.connectionLeg === 2 || id === 'pc-clash-out-l3';
+    if (isConn2) {
+      return {
+        hopNumber,
+        actor: 'OS 内核 IPv4 路由引擎 (连接 ② 绑定物理网卡)',
+        actionBadge: `连接 ② · 追加 ${hdrSize}B L3 IPv4`,
+        category: 'layer_encap',
+        isMajorRewrite: false,
+        whatHappened: `OS 内核为 Clash 的「连接 ②」在最前面追加 ${hdrSize}B 蓝色 IPv4 首部（总长 ${prevLen}B → ${currLen}B）：源 IP 写入电脑真实局域网 IP ${currDraft.srcIp}，目的 IP 写入远程节点 ${currDraft.dstIp}（不再是 127.0.0.1），并绑定物理网卡防环路；下一跳将由物理网卡套上 14B L2 MAC 帧头真正离开电脑！`,
+        changes,
+        asciiTip: binaryAsciiTip,
+      };
+    }
     if (isLoopback) {
       return {
         hopNumber,
         actor: '操作系统内核 IP 路由引擎 (本机回环 lo0)',
-        actionBadge: `追加 ${hdrSize}B L3 IP 头 · 走回环`,
+        actionBadge: `追加 ${hdrSize}B L3 IP 头 · 命中回环折返`,
         category: 'layer_encap',
         isMajorRewrite: false,
-        whatHappened: `内核在最前面再加了 ${hdrSize}B 蓝色 IPv4 首部（${currDraft.srcIp} → ${currDraft.dstIp}，TTL=${currDraft.ttl}），总长从 ${prevLen}B 增至 ${currLen}B。因为走系统代理发往本机 :7890，内核命中回环接口 lo0 直接递交本机 Clash 进程，无需封装 L2 MAC 帧头。`,
+        whatHappened: `内核在最前面再加了 ${hdrSize}B 蓝色 IPv4 首部（${currDraft.srcIp} → ${currDraft.dstIp}，TTL=${currDraft.ttl}），总长从 ${prevLen}B 增至 ${currLen}B。查路由表发现目的 IP 是 127.0.0.1（电脑自己），因此绝不往下送物理网卡、也不加 MAC 头，下一跳会在回环接口 lo0 原地调头向上拆包交给本机 Clash！`,
         changes,
         asciiTip: binaryAsciiTip,
       };
@@ -515,7 +596,7 @@ export function buildHopActionStory(
         actionBadge: `追加 ${hdrSize}B L3 IP 头 · 截获进 TUN`,
         category: 'layer_encap',
         isMajorRewrite: false,
-        whatHappened: `内核追加 ${hdrSize}B IPv4 首部（目的 IP ${currDraft.dstIp}），查路由表命中 0.0.0.0/1 指向 Clash utun0 虚拟网卡。TUN 网卡直接收发裸 L3 IP 包（首字节 0x45），不封装 L2 MAC 帧头。`,
+        whatHappened: `内核追加 ${hdrSize}B IPv4 首部（目的 IP ${currDraft.dstIp}），查路由表命中 0.0.0.0/1 指向 Clash utun0 虚拟网卡。TUN 网卡直接收发裸 L3 IP 包（首字节 0x45），不封装 L2 MAC 帧头，下一跳将折返向上拆包交给 Clash！`,
         changes,
         asciiTip: binaryAsciiTip,
       };
