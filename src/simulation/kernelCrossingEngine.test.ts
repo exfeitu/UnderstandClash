@@ -3,9 +3,29 @@ import assert from 'node:assert/strict';
 import {
   buildKernelCrossingPlan,
   createDefaultKernelOptions,
+  KERNEL_MODE_META,
   deriveKernelOptionsFrom3D,
   map3DStageToKernelStepIndex,
 } from './kernelCrossingEngine';
+
+test('each kernel mode counts control and data crossings independently in visit order', () => {
+  for (const { id: mode } of KERNEL_MODE_META) {
+    for (const overlayTarget of ['tailscale', 'ngrok', 'public-gemini', 'lan-nas'] as const) {
+      const plan = buildKernelCrossingPlan({ ...createDefaultKernelOptions(), mode, overlayTarget });
+      assert.equal(plan.mode, mode);
+      assert.ok(plan.steps.length > 0);
+      const counts = { control: 0, data: 0 };
+      for (const step of plan.steps) {
+        if (step.crossesBoundary) counts[step.plane]++;
+        assert.equal(step.skBuff.crossingsSoFar, counts[step.plane], mode);
+      }
+      assert.equal(plan.totalControlCrossings, counts.control);
+      assert.equal(plan.totalDataCrossings, counts.data);
+      const visited = plan.steps.flatMap(({ from, to }) => [from, to]);
+      assert.deepEqual(plan.activeNodes, [...new Set(visited)]);
+    }
+  }
+});
 
 test('Direct mode crosses the User<->Kernel boundary exactly once and picks eth0 for LAN / wlan0 for WAN', () => {
   const wanPlan = buildKernelCrossingPlan({

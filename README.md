@@ -4,7 +4,12 @@
 
 ## 核心功能模块
 
-1. **3D 地球仪透视（主工作台）**
+1. **逐跳工作台**
+
+   学习、探索、实验共享同一份模拟数据。顶部路径可直接跳转，也可以用左右方向键、右键菜单或自动演示。
+   - **学习**模式默认打开。左侧显示数据包，右侧解释当前步骤。悬停字节或字段可联动对照，点击可固定选择。
+   - **探索**模式按需加载地球、房间和设备，可查看七层协议与内核处理过程。
+   - **实验**模式可修改报文、Clash 规则与拓扑，观察模拟结果和丢包位置。切换模式保留进度，改动配置会重新计算路径。
    - 7 条循序渐进的学习路径：**局域网直连 → DNS 与公网 → NAT 与 IPv6 → Clash 代理分流 → 内网穿透（ngrok）→ Tailscale 组网 → 全开冲突演示（双网卡 + Clash + Tailscale + ngrok）**。
    - **三级空间钻取**：从跨太平洋地球仪全景，点击任意建筑进入室内机房/房间（东京家庭房间、NTT 接入楼道、千叶海缆登陆站、洛杉矶互联走廊、美西代理机房、硅谷云与 CDN 园区），进一步透视单台设备的 OSI 七层边界、硬件模块与运行进程。
    - **Blender 风格视口导航**：左键平移、中键/右键 360° 无死角自由翻滚（无南北极锁死）、滚轮缩放，配合右上角**视口导航控件（Viewport Gizmo）**（支持坐标轴一键对齐，以及拖到屏幕边缘时的连续抓取与穿越旋转）。
@@ -58,4 +63,14 @@ npm run dev
 - **Node.js / Express 容器部署**：执行 `npm run build` 后运行 `npm start`（入口 `server.ts`）。
 - **Vercel Serverless 部署**：直接通过 `vercel.json` 将 `/api/mentor/probe` 与 `/api/mentor/assess` 映射到 `api/mentor/*.ts`。
 
-更多目录结构、模块职责与 Firestore 安全规则设计，请参阅 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+## 项目导航
+
+| 需要修改的功能 | 代码入口 |
+| --- | --- |
+| 3D 工作台、场景和检查器 | [components/three](src/components/three/) |
+| 双网卡、Clash 和改包沙盒 | [components/lab2d](src/components/lab2d/) |
+| 学习页面与 AI 导师界面 | [components/learning](src/components/learning/) |
+| 网络仿真、报文编码和内核路径 | [simulation](src/simulation/) |
+| 课程内容和知识词条 | [curriculum](src/curriculum/) · [knowledge](src/knowledge/) |
+
+[架构与模块职责](docs/ARCHITECTURE.md) · [安全规范](docs/SECURITY.md) · [优化路线图](docs/ROADMAP.md) · [历史完成清单](docs/HISTORY.md)

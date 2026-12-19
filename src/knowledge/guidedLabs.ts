@@ -1,0 +1,136 @@
+import type { GuidedExperiment } from './types';
+
+export const DUAL_NIC_GUIDED_LABS: GuidedExperiment[] = [
+  {
+    id: 'lab-dual-leak',
+    mode: 'dual-nic',
+    shortTitle: '实验 1：外网断连泄漏',
+    question: '为什么 Wi-Fi 一断，外网流量会污染内网？',
+    summary: '模拟“Wi-Fi 断开 + 有线网卡误填默认网关”，亲眼看到公网包倒灌进纯净内网。',
+    dualConfig: {
+      wifiEnabled: false,
+      ethGatewayEnabled: true,
+      staticRouteEnabled: false,
+      icsEnabled: false,
+    },
+    dualScenario: 'baidu',
+    focusTopicId: 'eth-gateway-danger',
+  },
+  {
+    id: 'lab-dual-clean-block',
+    mode: 'dual-nic',
+    shortTitle: '实验 2：纯净内网防泄漏',
+    question: '留空内网默认网关后，断网还会泄漏吗？',
+    summary: '留空有线默认网关：Wi-Fi 断开后外网包在本机内核直接被拦下，内网零污染且 NAS 照常畅通。',
+    dualConfig: {
+      wifiEnabled: false,
+      ethGatewayEnabled: false,
+      staticRouteEnabled: false,
+      icsEnabled: false,
+    },
+    dualScenario: 'baidu',
+    focusTopicId: 'nic-eth',
+  },
+  {
+    id: 'lab-dual-static',
+    mode: 'dual-nic',
+    shortTitle: '实验 3：静态路由救活跨网段',
+    question: '不填内网网关，怎么访问 10.0.0.5？',
+    summary: '用一条 route -p 永久静态路由精准指路，比 0.0.0.0/0 前缀更长 (/24 > /0)，安全连通子网。',
+    dualConfig: {
+      wifiEnabled: true,
+      ethGatewayEnabled: false,
+      staticRouteEnabled: true,
+      icsEnabled: false,
+    },
+    dualScenario: 'subnet',
+    focusTopicId: 'static-route-cmd',
+  },
+  {
+    id: 'lab-dual-ics',
+    mode: 'dual-nic',
+    shortTitle: '实验 4：验证双网卡隔离与破防',
+    question: '插了两张网卡，NAS 能蹭笔记本的 Wi-Fi 上网吗？',
+    summary: '默认情况下 Windows 拒绝转发非本机包；但开启 ICS/网桥后会瞬间打通隔离墙！',
+    dualConfig: {
+      wifiEnabled: true,
+      ethGatewayEnabled: false,
+      staticRouteEnabled: false,
+      icsEnabled: false,
+    },
+    dualScenario: 'nas_to_internet',
+    focusTopicId: 'ics-isolation',
+  },
+];
+
+export const CLASH_GUIDED_LABS: GuidedExperiment[] = [
+  {
+    id: 'lab-clash-fakeip',
+    mode: 'clash',
+    shortTitle: '实验 1：Fake-IP 秒回与防环路',
+    question: 'Fake-IP 是怎么做到 0ms 响应又不死循环的？',
+    summary: '观察 Clash 签发 198.18.0.11 假 IP、出站还原域名，并绑定物理网卡跳过 TUN 防死循环。',
+    clashConfig: {
+      inboundMode: 'tun',
+      dnsMode: 'fake_ip',
+      geoipBeforeDomain: false,
+      geoipNoResolve: true,
+      allowLan: false,
+    },
+    clashScenario: 'chrome_google',
+    focusTopicId: 'fakeip-principle',
+  },
+  {
+    id: 'lab-clash-game-bypass',
+    mode: 'clash',
+    shortTitle: '实验 2：为什么游戏不走代理？',
+    question: '开了系统代理，为什么游戏和终端还是直连？',
+    summary: '系统代理下 Game.exe 绕过 :7890 裸连；随后切到 TUN 模式看看 0.0.0.0/1 如何强行抓包。',
+    clashConfig: {
+      inboundMode: 'system_proxy',
+      dnsMode: 'fake_ip',
+      geoipBeforeDomain: false,
+      geoipNoResolve: true,
+      allowLan: false,
+    },
+    clashScenario: 'game_8888',
+    focusTopicId: 'system-proxy-vs-tun',
+  },
+  {
+    id: 'lab-clash-geoip-trap',
+    mode: 'clash',
+    shortTitle: '实验 3：GEOIP 没加 no-resolve 陷阱',
+    question: '为什么规则顺序写错会导致卡顿和 DNS 泄露？',
+    summary: '把 GEOIP,CN 放前面且不加 no-resolve，看看 Clash 如何被迫暂停并向国内 DNS 泄露域名！',
+    clashConfig: {
+      inboundMode: 'tun',
+      dnsMode: 'fake_ip',
+      geoipBeforeDomain: true,
+      geoipNoResolve: false,
+      allowLan: false,
+    },
+    clashScenario: 'chrome_google',
+    focusTopicId: 'geoip-no-resolve-trap',
+  },
+  {
+    id: 'lab-clash-allow-lan',
+    mode: 'clash',
+    shortTitle: '实验 4：局域网共享代理 (Allow LAN)',
+    question: '手机/Switch 怎么借电脑的 Clash 上网？',
+    summary: '观察 Allow LAN 开启后监听从 127.0.0.1 变为 0.0.0.0:7890，放行局域网设备代理请求。',
+    clashConfig: {
+      inboundMode: 'tun',
+      dnsMode: 'fake_ip',
+      geoipBeforeDomain: false,
+      geoipNoResolve: true,
+      allowLan: true,
+    },
+    clashScenario: 'lan_device',
+    focusTopicId: 'allow-lan-principle',
+  },
+];
+
+export const ALL_GUIDED_LABS: GuidedExperiment[] = [
+  ...DUAL_NIC_GUIDED_LABS,
+  ...CLASH_GUIDED_LABS,
+];

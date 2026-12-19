@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DependencyGraphView } from './components/DependencyGraphView';
+import { DependencyGraphView } from './components/learning/DependencyGraphView';
 import {
   computeLiveStatusNote,
   Interactive2DLabView,
   type ClashInspectorTab,
-} from './components/Interactive2DLabView';
-import { KnowledgeDrawer } from './components/KnowledgeDrawer';
-import { MasteryDashboard } from './components/MasteryDashboard';
-import { NodeStudyWorkspace } from './components/NodeStudyWorkspace';
-import type { PacketWorkbenchTab } from './components/PacketLabInspector';
-import { PacketLifecycle3D } from './components/PacketLifecycle3D';
-import { TopBar, type AppView } from './components/TopBar';
+} from './components/lab2d/Interactive2DLabView';
+import { KnowledgeDrawer } from './components/shared/KnowledgeDrawer';
+import { MasteryDashboard } from './components/learning/MasteryDashboard';
+import { NodeStudyWorkspace } from './components/learning/NodeStudyWorkspace';
+import type { PacketWorkbenchTab } from './components/lab2d/packet/PacketLabInspector';
+import { PacketLifecycle3D } from './components/three/PacketLifecycle3D';
+import { TopBar, type AppView } from './components/shared/TopBar';
 import { CURRICULUM_NODE_MAP, CURRICULUM_NODES } from './curriculum/curriculumData';
 import { getNodeProgress } from './curriculum/masteryEngine';
 import type { CurriculumNode } from './curriculum/types';

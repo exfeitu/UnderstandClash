@@ -10,8 +10,8 @@ import {
 } from './packetLifecycle3d';
 import { createDefaultTopologyState } from './networkSandbox';
 import type { ClashConfig, DualNicConfig } from './types';
-import { buildIsoPacketSnapshot } from './lifecycle3d/isoLayerView';
-import { buildHopActionStory } from './lifecycle3d/hopActionStory';
+import { buildIsoPacketSnapshot } from './lifecycle3d/inspection/isoLayerView';
+import { buildHopActionStory } from './lifecycle3d/inspection/hopActionStory';
 
 const DUAL_CFG: DualNicConfig = {
   wifiEnabled: true,

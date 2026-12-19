@@ -45,6 +45,33 @@ const CLASH_CFG: ClashConfig = {
   allowLan: false,
 };
 
+test('IPv6 overrides a selected NAT flow and a later IPv4 drop has no leftover links', () => {
+  const nat = SCENARIOS_3D.nat_cgnat_pat;
+  const v6 = build3DPacketLifecycle(
+    nat.id,
+    { ...nat.defaultIntervention, dstIp: '2001:db8::1' },
+    DUAL_CFG,
+    CLASH_CFG
+  );
+  assert.ok(v6.activeLinks.length > 0);
+  for (const { frame } of v6.stages) {
+    const ipOffset = frame.draft.hasEthernet ? 14 : 0;
+    assert.equal(frame.bytes[ipOffset] >>> 4, 6);
+    assert.equal(frame.draft.dstIp, '2001:db8::1');
+  }
+
+  const dns = SCENARIOS_3D.dns_query_flow;
+  const dropped = build3DPacketLifecycle(
+    dns.id,
+    { ...dns.defaultIntervention, ttl: 0 },
+    DUAL_CFG,
+    CLASH_CFG
+  );
+  assert.deepEqual(dropped.stages.map((s) => s.id), ['pc-l7-birth', 'pc-l4-encap', 'pc-l3-drop']);
+  assert.deepEqual(dropped.activeLinks, []);
+  assert.ok(v6.activeLinks.length > 0);
+});
+
 test('18-device registry strictly enforces real OSI/TCP-IP layer boundaries (including L2 switches and L1~L4 firewalls)', () => {
   for (const l2Dev of [
     'wifi-ap',

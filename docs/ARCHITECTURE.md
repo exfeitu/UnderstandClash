@@ -25,46 +25,65 @@
 │   │   ├── types.ts                     # 双网卡、Clash 与公共网络基础类型
 │   │   ├── dualNicEngine.ts             # 双网卡路由与跃点数仿真引擎
 │   │   ├── clashEngine.ts               # Clash TUN / Fake-IP / 规则分流仿真引擎
-│   │   ├── packetEngine.ts              # 协议帧构造与报文字段拆解引擎
+│   │   ├── packetEngine.ts              # 数据包公共入口
+│   │   ├── packet/                      # 字节操作、应用层载荷、帧编码、逐跳构帧、差异和判定
+│   │   ├── kernelCrossingEngine.ts      # 内核模式调度、3D 场景与内核步骤映射
+│   │   ├── kernel/                      # 5 种内核路径、节点定义与跨态计数
 │   │   ├── networkSandbox.ts            # 终端命令仿真、自定义拓扑与常见网站元数据
 │   │   ├── globeMath.ts                 # 经纬度球面映射与跨洋大圆航线采样
 │   │   ├── globeSpaces.ts               # 6 个地球仪建筑空间与室内设备坐标拓扑
 │   │   ├── viewportGizmoMath.ts         # 360° 自由翻滚、轴向对齐与屏幕空间平移数学
-│   │   ├── packetLifecycle3d.ts         # 7 大学习路径的 3D 数据包全生命周期编排器
+│   │   ├── packetLifecycle3d.ts         # 3D 数据包公共入口、场景分派与传输顺序
 │   │   └── lifecycle3d/
 │   │       ├── types.ts                 # 3D 生命周期类型定义与接口契约
-│   │       └── byteProvenance.ts        # 逐字节 Wire-Level 报文来源溯源分析器
+│   │       ├── devices.ts / positions.ts / scenarios.ts   # 设备、空间定位与场景定义
+│   │       ├── flowContext.ts           # 单次模拟的参数解析、阶段收集与链路生成
+│   │       ├── delivery/                # 主机发包、逐跳转发、局域网、DNS、代理与直连交付
+│   │       ├── flows/                   # IPv6、双重 NAT、FRP、Tailscale、ngrok、叠加网络
+│   │       └── inspection/              # 七层视图、逐跳说明与字节溯源
 │   ├── curriculum/
 │   │   ├── types.ts                     # 知识节点、6 维度评估与进度类型
-│   │   ├── curriculumData.ts            # 32 节点结构化课程数据与前置依赖关系
+│   │   ├── curriculumData.ts            # 阶段顺序、节点列表与 ID 索引
+│   │   ├── stages/                      # 按 9 个学习阶段组织的课程节点
 │   │   └── masteryEngine.ts             # 掌握度计算、解锁状态与复习推荐引擎
 │   ├── knowledge/
-│   │   ├── networkKnowledge.ts          # 网络协议与排错百科词条库
+│   │   ├── networkKnowledge.ts          # 词条索引、路由解释与报文说明
+│   │   ├── dualNicArticles.ts / clashArticles.ts / guidedLabs.ts
 │   │   └── clashSourceCode.ts           # Clash 核心链路源码注释对照
 │   └── components/
-│       ├── PacketLifecycle3D.tsx        # 3D 视口核心容器（WebGL 渲染循环、相机与交互调度）
+│       ├── lab2d/
+│       │   ├── Interactive2DLabView.tsx  # 双网卡与 Clash 实验切换
+│       │   ├── GuidedLabBar.tsx / StepController.tsx
+│       │   ├── dualNic/                  # 双网卡控制、拓扑与检查器
+│       │   ├── clash/                    # Clash 控制、拓扑与检查器
+│       │   └── packet/                   # 抓包解剖、改包草稿、字段编辑、判定与字节视图
 │       ├── three/
-│       │   ├── workbenchConfig.ts       # 3D 工作台配置、场景分组、硬件元数据与偏好读取
-│       │   ├── WorkbenchCommandBar.tsx  # 顶部路径切换、播放控制、多选冲突条与实时遥测栏
-│       │   ├── OverviewInspectorPanel.tsx # 右侧「总览」面板（路径时间线、6 大空间与室内设备）
-│       │   ├── DeviceHardwarePanel.tsx  # 右侧「硬件」面板（OSI 层级、主机硬件与进程）
-│       │   ├── SandboxDockPanels.tsx    # 右侧「抓包 / 终端 / 组网」交互面板
-│       │   ├── ViewportGizmo.tsx        # Blender 风格右上角视口导航控件（含边缘连续抓取）
-│       │   ├── earthGlobeBuilder.ts     # 地球仪表面、经纬网格、陆地与海底光缆网格构建
-│       │   ├── globeSpacesBuilder.ts    # 6 座建筑外观与室内机房/房间场景构建
-│       │   └── sceneBuilders.ts         # 可展开 OSI 设备、套娃数据包与接触阴影构建
-│       ├── Interactive2DLabView.tsx     # 2D 抓包台主容器（双网卡 + Clash 双实验切换）
-│       ├── DualNicControls.tsx / DualNicTopology.tsx / DualNicInspector.tsx
-│       ├── ClashControls.tsx / ClashTopology.tsx / ClashInspector.tsx
-│       ├── PacketLabInspector.tsx / GuidedLabBar.tsx / StepController.tsx
-│       ├── MasteryDashboard.tsx / DependencyGraphView.tsx / NodeStudyWorkspace.tsx
-│       ├── AiMentorPanel.tsx / KnowledgeDrawer.tsx / TopBar.tsx / ErrorBoundary.tsx
-│       └── MasteryStatusBadge.tsx / ToggleSwitch.tsx / toneStyles.ts
+│       │   ├── PacketLifecycle3D.tsx     # 工作台状态、模拟计划与面板组合
+│       │   ├── workbenchConfig.ts / WorkbenchCommandBar.tsx
+│       │   ├── scene/                    # WebGL 生命周期、场景更新、模型和纹理
+│       │   ├── viewport/                 # 相机导航、视角控件与指针事件
+│       │   └── panels/                   # 跳点、硬件、内核、七层视图、终端与拓扑面板
+│       ├── learning/                     # 掌握总览、知识图谱、学习工作区和 AI 导师
+│       └── shared/                       # 顶栏、知识抽屉、错误边界、开关与公共样式
+└── docs/                                 # 架构、安全规范、路线图和历史完成清单
 ```
 
 ---
 
 ## 2. 核心架构设计原则
+
+### 修改入口与数据流
+
+- **工作模式**由 `components/three/PacketLifecycle3D.tsx` 统一管理。学习、探索、实验共用同一份模拟计划、当前步骤和字段选择。`JourneyHeader.tsx` 展示全局路径，`simulation/lifecycle3d/inspection/journey.ts` 只合并相邻的同类步骤，并根据实际字节变化生成字段对照。
+- **学习与实验**共用 `panels/PacketBytes.tsx`。学习页通过 `HopGuide.tsx` 联动字段和字节，实验页通过 `WorkbenchInspector.tsx` 切换改包、规则及接线。修改报文字段会重算路径并将当前步骤限制在新路径范围内。
+- **探索视口**由 `ExploreViewport.tsx` 按需加载。离开探索时保留相机与房间状态，暂停渲染。返回时由 ResizeObserver 恢复。学习和实验的自动播放由工作台计时，探索模式由场景动画推进。
+- **调整逐跳操作和高亮**，`components/three/panels/HopMenu.tsx` 区分右键单击和地球拖动，与方向键共用步进逻辑。`simulation/lifecycle3d/inspection/hopByteDiff.ts` 按协议层和层内偏移对齐相邻步骤，避免添加包头时把原载荷标为改写。移除的字节保留上一步的偏移，不计入当前长度。透明转发复用上一帧。
+- **修改逐跳讲解**，在 `simulation/lifecycle3d/inspection/hopLesson.ts` 按步骤、设备和模拟包选择讲解内容。`hopWalkthrough.ts` 从实际的相邻步骤生成交接提示，区分设备内的协议栈交接、跨设备转发、正常结束和丢包。字段改写的原因与左侧字节悬停共用 `hopByteDiff.ts` 的结果。`components/three/panels/HopGuide.tsx` 展示处理方、原理、字节对比和下一步。界面的一步可以发生在同一设备内部，不能直接当作一次路由转发。长度比较只统计当前已经封装的字节。
+- **调整一次发包的路径**，从 `build3DPacketLifecycle` 开始。IPv6 目标优先于所选场景。普通 IPv4 路径先在主机封装，局域网流量提前交付，其余流量再经过代理判断和物理网卡，最后分派给 DNS、代理或直连模块。主机丢包时立即结束，避免继续生成出站步骤。
+- **新增 3D 场景**，在 `lifecycle3d/types.ts` 和 `scenarios.ts` 注册，再由入口选择路径。每次模拟独立创建 `FlowContext`，通过 `pushStage` 统一编号，最后调用 `finish()` 从相邻阶段生成可视链路。
+- **新增内核模式**，在 `kernel/types.ts` 和 `kernel/registry.ts` 声明，向 `kernelCrossingEngine.ts` 的 `builders` 注册实现。使用 `createTrace` 记录步骤，控制面和数据面分别计数。
+- **修改 3D 交互**，指针监听和解绑放在 `bindScenePointer.ts`，相机动作放在 `useViewportNavigation.ts`。工作台先调用 `useSceneRuntime` 创建场景，再调用 `useSceneGeometry` 填充模型。播放进度通过引用传给动画帧。
+- **修改 2D 改包功能**，在 `usePacketSandbox` 管理草稿与预设。该 Hook 由 `PacketLabInspector` 持有，切换解剖与沙盒标签时保留编辑状态。编辑控件与判定结果分别在 `PacketEditor` 和 `PacketVerdict`。
 
 ### 2.1 逻辑与视图彻底解耦
 - 所有网络路由判定、Clash 规则匹配、逐字节报文封装溯源、球面路径插值、3D 视口相机翻滚以及掌握度打分逻辑，均位于 `src/simulation/` 与 `src/curriculum/` 的纯 TypeScript 模块中。
